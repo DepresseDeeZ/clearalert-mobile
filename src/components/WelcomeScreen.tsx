@@ -1,7 +1,7 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowRight, Check, FileText, ShieldCheck, WifiOff } from 'lucide-react-native';
+import { ArrowRight, Globe, MapPin, ShieldCheck, Volume2, WifiOff } from 'lucide-react-native';
 import { Language } from '../lib/types';
 import { COPY } from '../lib/i18n';
 import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
@@ -31,55 +31,72 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
     <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top', 'bottom']}>
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         <View style={styles.hero}>
-          <View style={[styles.mark, { backgroundColor: c.label }]}>
-            <ShieldCheck size={24} color={c.bg} strokeWidth={2.2} />
+          <View style={styles.brandRow}>
+            <Image
+              source={require('../../assets/icon.png')}
+              style={styles.logo}
+              resizeMode="cover"
+            />
+            <Text style={[styles.brandName, { color: c.label }]}>ClearAlert</Text>
           </View>
-          <Text style={[styles.eyebrow, { color: c.labelSecondary }]}>{t.eyebrow}</Text>
+
           <Text
             style={[
               TYPE.largeTitle,
-              { color: c.label, lineHeight: lineHeightFor(34, language), marginTop: 4 },
+              {
+                color: c.label,
+                fontSize: 36,
+                lineHeight: lineHeightFor(36, language),
+                marginTop: SPACE.xl,
+                letterSpacing: -0.9,
+              },
             ]}
             allowFontScaling
           >
             {t.title}
           </Text>
           <Text
-            style={[TYPE.body, { color: c.labelSecondary, lineHeight: lineHeightFor(17, language), marginTop: 10 }]}
+            style={[
+              TYPE.body,
+              { color: c.labelSecondary, lineHeight: lineHeightFor(17, language), marginTop: 10 },
+            ]}
             allowFontScaling
           >
             {t.subtitle}
           </Text>
         </View>
 
-        {/* Grouped inset Apple-style trust list */}
+        {/* Clean hairline trust & capability list (no colored box slop) */}
         <View style={[styles.group, { backgroundColor: c.surface }]}>
-          <View style={[styles.featureRow, { borderBottomColor: c.separator, borderBottomWidth: StyleSheet.hairlineWidth }]}>
-            <View style={[styles.iconTile, { backgroundColor: c.greenBg }]}>
-              <Check size={17} color={c.green} strokeWidth={2.4} />
-            </View>
-            <Text style={[TYPE.subheadline, { color: c.label, flex: 1, lineHeight: lineHeightFor(15, language) }]} allowFontScaling>
-              {t.point1}
-            </Text>
-          </View>
-
-          <View style={[styles.featureRow, { borderBottomColor: c.separator, borderBottomWidth: StyleSheet.hairlineWidth }]}>
-            <View style={[styles.iconTile, { backgroundColor: c.blueBg }]}>
-              <FileText size={17} color={c.blue} strokeWidth={2.1} />
-            </View>
-            <Text style={[TYPE.subheadline, { color: c.label, flex: 1, lineHeight: lineHeightFor(15, language) }]} allowFontScaling>
-              {t.point2}
-            </Text>
-          </View>
-
-          <View style={styles.featureRow}>
-            <View style={[styles.iconTile, { backgroundColor: c.orangeBg }]}>
-              <WifiOff size={17} color={c.orange} strokeWidth={2.1} />
-            </View>
-            <Text style={[TYPE.subheadline, { color: c.label, flex: 1, lineHeight: lineHeightFor(15, language) }]} allowFontScaling>
-              {t.point3}
-            </Text>
-          </View>
+          {[
+            { icon: Globe, text: 'Live US NWS, Germany DWD, and global UN/EC GDACS alerts' },
+            { icon: MapPin, text: 'Street-by-street shelter routing and direct Google Maps link' },
+            { icon: Volume2, text: 'Calm voice readouts in English, Hindi, and German' },
+            { icon: ShieldCheck, text: 'Verbatim official source shown beside every action plan' },
+            { icon: WifiOff, text: 'Offline emergency card cached directly on your phone' },
+          ].map((item, idx, arr) => {
+            const Icon = item.icon;
+            return (
+              <View
+                key={item.text}
+                style={[
+                  styles.featureRow,
+                  idx < arr.length - 1 && {
+                    borderBottomColor: c.separator,
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                  },
+                ]}
+              >
+                <Icon size={18} color={c.labelSecondary} strokeWidth={1.8} />
+                <Text
+                  style={[TYPE.subheadline, { color: c.label, flex: 1, lineHeight: lineHeightFor(15, language) }]}
+                  allowFontScaling
+                >
+                  {item.text}
+                </Text>
+              </View>
+            );
+          })}
         </View>
 
         {/* Language picker */}
@@ -92,17 +109,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 <ScalePressable
                   key={opt.code}
                   onPress={() => onLanguageChange(opt.code)}
-                  style={[
-                    styles.langOption,
-                    active && { backgroundColor: c.blueBg },
-                  ]}
+                  style={[styles.langOption, active && { backgroundColor: c.label }]}
                 >
                   <Text
                     style={[
                       TYPE.subheadline,
                       {
-                        fontWeight: active ? '700' : '500',
-                        color: active ? c.blue : c.label,
+                        fontWeight: active ? '600' : '500',
+                        color: active ? c.bg : c.label,
                       },
                     ]}
                   >
@@ -116,9 +130,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       </ScrollView>
 
       <View style={[styles.ctaWrap, { backgroundColor: c.bg, borderTopColor: c.separator }]}>
-        <ScalePressable onPress={onContinue} style={[styles.ctaBtn, { backgroundColor: c.blue }]}>
-          <Text style={styles.ctaText}>{t.cta}</Text>
-          <ArrowRight size={18} color="#FFFFFF" strokeWidth={2.4} />
+        <ScalePressable onPress={onContinue} style={[styles.ctaBtn, { backgroundColor: c.label }]}>
+          <Text style={[styles.ctaText, { color: c.bg }]}>{t.cta}</Text>
+          <ArrowRight size={18} color={c.bg} strokeWidth={2.3} />
         </ScalePressable>
       </View>
     </SafeAreaView>
@@ -127,17 +141,11 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  body: { paddingHorizontal: SPACE.xl, paddingTop: SPACE.xxxl, paddingBottom: 120, gap: SPACE.xxl },
+  body: { paddingHorizontal: SPACE.xl, paddingTop: SPACE.xxl, paddingBottom: 120, gap: SPACE.xl },
   hero: { gap: 4 },
-  mark: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: SPACE.md,
-  },
-  eyebrow: { fontSize: 12, fontWeight: '600', letterSpacing: 0.7 },
+  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  logo: { width: 44, height: 44, borderRadius: 11 },
+  brandName: { fontSize: 18, fontWeight: '700', letterSpacing: -0.4 },
   group: { borderRadius: RADIUS.group, overflow: 'hidden' },
   featureRow: {
     flexDirection: 'row',
@@ -146,23 +154,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACE.lg,
     paddingVertical: 14,
   },
-  iconTile: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
+  sectionLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+    paddingHorizontal: 4,
   },
-  sectionLabel: { fontSize: 12.5, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, paddingHorizontal: 4 },
   langRow: {
     flexDirection: 'row',
     borderRadius: RADIUS.group,
-    padding: 6,
-    gap: 6,
+    padding: 5,
+    gap: 5,
   },
   langOption: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 44,
     borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
@@ -184,5 +190,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  ctaText: { color: '#FFFFFF', fontSize: 17, fontWeight: '600' },
+  ctaText: { fontSize: 16.5, fontWeight: '600' },
 });

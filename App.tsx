@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -135,8 +135,13 @@ export default function App() {
     [refreshAll]
   );
 
+  const didBootRef = useRef(false);
+
   useEffect(() => {
+    if (didBootRef.current) return;
+    didBootRef.current = true;
     (async () => {
+      let initialRegion = REGION_PRESETS[0];
       const [savedRaw, cachedAlerts, cachedHaz, cachedSh] = await Promise.all([
         AsyncStorage.getItem(STATE_KEY).catch(() => null),
         loadCachedAlerts(),
@@ -147,7 +152,14 @@ export default function App() {
         try {
           const parsed = JSON.parse(savedRaw);
           if (parsed.language) setLanguage(parsed.language);
-          if (parsed.regionId) setRegionId(parsed.regionId);
+          if (parsed.regionId) {
+            setRegionId(parsed.regionId);
+            if (parsed.regionId === 'gps-current' && parsed.customRegion) {
+              initialRegion = parsed.customRegion;
+            } else {
+              initialRegion = REGION_PRESETS.find((r) => r.id === parsed.regionId) || REGION_PRESETS[0];
+            }
+          }
           if (parsed.customRegion) setCustomRegion(parsed.customRegion);
           if (parsed.appearance) setAppearance(parsed.appearance);
           if (parsed.supplies) setSupplies(parsed.supplies);
@@ -164,9 +176,11 @@ export default function App() {
         setShelterSource(cachedSh.source);
       }
       setHydrated(true);
-      refreshAll();
+      refreshAll(initialRegion);
     })();
-  }, [refreshAll]);
+    // Boot once on mount — never re-run when refreshAll/region changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!hydrated) return;

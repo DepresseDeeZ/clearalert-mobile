@@ -69,6 +69,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
     durationMin: number;
     source: string;
     encodedPolyline?: string | null;
+    geoCoords?: [number, number][] | null;
     steps?: RouteStepInfo[];
   } | null>(null);
   const watchSubRef = useRef<Location.LocationSubscription | null>(null);
@@ -111,22 +112,24 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
             live: true,
           });
         }
-        watchSubRef.current = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.High,
-            distanceInterval: 10,
-            timeInterval: 5000,
-          },
-          (loc) => {
-            if (mounted) {
-              setUserPos({
-                lat: loc.coords.latitude,
-                lon: loc.coords.longitude,
-                live: true,
-              });
+        if (navigating) {
+          watchSubRef.current = await Location.watchPositionAsync(
+            {
+              accuracy: Location.Accuracy.Balanced,
+              distanceInterval: 35,
+              timeInterval: 10000,
+            },
+            (loc) => {
+              if (mounted) {
+                setUserPos({
+                  lat: loc.coords.latitude,
+                  lon: loc.coords.longitude,
+                  live: true,
+                });
+              }
             }
-          }
-        );
+          );
+        }
       } catch {
         // Keep Paderborn fallback anchor cleanly
       }
@@ -137,11 +140,15 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
       watchSubRef.current?.remove();
       watchSubRef.current = null;
     };
-  }, [visible]);
+  }, [visible, navigating]);
 
   const computeRoute = async (s: Shelter, origin = userPos) => {
-    setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Loading route...' });
+    setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Finding street route...' });
+
+    // 1. Try local/hosted Express server (Google Routes API) with a short timeout
     try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 2800);
       const resp = await fetch(`${getApiBase()}/api/route`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -152,20 +159,68 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
           destLon: s.lon,
           mode: 'WALK',
         }),
+        signal: ctrl.signal,
       });
+      clearTimeout(timer);
       if (resp.ok) {
         const data = await resp.json();
-        setRouteInfo({
-          distanceKm: data.distanceKm,
-          durationMin: data.durationMin,
-          source: data.source || 'Google Routes API',
-          encodedPolyline: data.encodedPolyline || null,
-          steps: Array.isArray(data.steps) ? data.steps : [],
-        });
+        if (data.encodedPolyline) {
+          setRouteInfo({
+            distanceKm: data.distanceKm,
+            durationMin: data.durationMin,
+            source: data.source || 'Google Routes API',
+            encodedPolyline: data.encodedPolyline,
+            geoCoords: null,
+            steps: Array.isArray(data.steps) ? data.steps : [],
+          });
+          return;
+        }
       }
     } catch {
-      setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Estimated walk' });
+      // fall through directly to public HTTPS OSRM street routing (works on any phone/cellular!)
     }
+
+    // 2. Direct HTTPS OSRM street routing fallback (zero API key, full turn-by-turn geometry!)
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 6000);
+      const osrmUrl = `https://router.project-osrm.org/route/v1/foot/${origin.lon},${origin.lat};${s.lon},${s.lat}?overview=full&geometries=geojson&steps=true`;
+      const resp = await fetch(osrmUrl, { signal: ctrl.signal });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const data = await resp.json();
+        const rt = data.routes?.[0];
+        const coords: [number, number][] = (rt?.geometry?.coordinates || []).map(
+          ([lon, lat]: [number, number]) => [lat, lon]
+        );
+        if (coords.length >= 2) {
+          const steps: RouteStepInfo[] = (rt?.legs?.[0]?.steps || []).slice(0, 6).map((st: any) => {
+            const mod = String(st.maneuver?.modifier || '').toUpperCase();
+            const type = String(st.maneuver?.type || '').toUpperCase();
+            const maneuver = mod.includes('LEFT') ? 'LEFT' : mod.includes('RIGHT') ? 'RIGHT' : 'STRAIGHT';
+            const verb = type === 'DEPART' ? 'Start on' : type === 'ARRIVE' ? 'Arrive at' : `Turn ${mod.toLowerCase() || 'ahead'} on`;
+            return {
+              distanceMeters: Math.round(st.distance || 0),
+              maneuver,
+              instructions: st.name ? `${verb} ${st.name}` : verb.replace(/ on$/, ''),
+            };
+          });
+          setRouteInfo({
+            distanceKm: Number(((rt.distance || 0) / 1000).toFixed(2)),
+            durationMin: Math.max(1, Math.round((rt.duration || 60) / 60)),
+            source: 'OpenStreetMap Routing (OSRM)',
+            encodedPolyline: null,
+            geoCoords: coords,
+            steps,
+          });
+          return;
+        }
+      }
+    } catch {
+      // final distance estimate fallback below
+    }
+
+    setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Direct estimate' });
   };
 
   const selectShelter = (s: Shelter) => {
@@ -178,9 +233,12 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
     if (visible && activeShelter) {
       computeRoute(activeShelter, userPos);
     }
-  }, [visible, userPos.live]);
+  }, [visible, activeShelter?.id, userPos.live]);
 
   const routeCoords = useMemo(() => {
+    if (routeInfo?.geoCoords && routeInfo.geoCoords.length >= 2) {
+      return routeInfo.geoCoords;
+    }
     if (routeInfo?.encodedPolyline) {
       const pts = decodePolyline(routeInfo.encodedPolyline);
       if (pts.length >= 2) return pts.map((p) => [p.lat, p.lon]);
@@ -192,7 +250,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
       ];
     }
     return [[userPos.lat, userPos.lon]];
-  }, [routeInfo?.encodedPolyline, userPos.lat, userPos.lon, activeShelter?.lat, activeShelter?.lon]);
+  }, [routeInfo?.geoCoords, routeInfo?.encodedPolyline, userPos.lat, userPos.lon, activeShelter?.lat, activeShelter?.lon]);
 
   const mapHtml = useMemo(() => {
     const pinsJson = JSON.stringify(
