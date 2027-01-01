@@ -401,24 +401,24 @@ pins.forEach(p => {
                 )}
               </View>
 
-              <View style={[styles.etaFooter, { borderTopColor: c.separator }]}>
+              <View style={[styles.etaFooter, { borderTopColor: c.separator, flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
                 <View style={styles.etaLeft}>
                   <Text style={[styles.etaBold, { color: c.label }]}>{durationMin} min</Text>
                   <Text style={[styles.etaAt, { color: c.labelSecondary }]}>there at {arrivalTime}</Text>
                 </View>
 
-                <View style={styles.etaBtns}>
+                <View style={[styles.etaBtns, { justifyContent: 'space-between' }]}>
                   <ScalePressable
                     onPress={() => openInGoogleMaps(activeShelter)}
-                    style={[styles.changeBtn, { backgroundColor: c.fill, flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                    style={[styles.changeBtn, { flex: 1, backgroundColor: c.fill, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 }]}
                     accessibilityLabel="Open in Google Maps"
                   >
                     <ExternalLink size={12} color={c.label} strokeWidth={2.2} />
-                    <Text style={[styles.changeText, { color: c.label }]}>Maps</Text>
+                    <Text style={[styles.changeText, { color: c.label }]}>Google Maps</Text>
                   </ScalePressable>
                   <ScalePressable
                     onPress={() => setShowList(true)}
-                    style={[styles.changeBtn, { backgroundColor: c.fill }]}
+                    style={[styles.changeBtn, { flex: 1, backgroundColor: c.fill, alignItems: 'center', justifyContent: 'center' }]}
                   >
                     <Text style={[styles.changeText, { color: c.label }]}>Places</Text>
                   </ScalePressable>
@@ -426,7 +426,7 @@ pins.forEach(p => {
                     onPress={() => setNavigating((v) => !v)}
                     style={[
                       styles.endBtn,
-                      { backgroundColor: navigating ? c.red : isDark ? '#FFFFFF' : '#111113' },
+                      { flex: 1, justifyContent: 'center', backgroundColor: navigating ? c.red : isDark ? '#FFFFFF' : '#111113' },
                     ]}
                   >
                     {!navigating && <Navigation size={13} color={isDark ? '#000' : '#FFF'} strokeWidth={2.4} />}
