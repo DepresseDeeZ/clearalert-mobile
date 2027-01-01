@@ -7,9 +7,26 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "me.umangraval.clearalert",
+      "buildNumber": "1",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "ClearAlert uses your location to fetch local official emergency alerts and nearby verified shelters.",
+        "NSCameraUsageDescription": "ClearAlert uses the camera to scan your emergency kit and check what supplies may be missing.",
+        "NSMicrophoneUsageDescription": "ClearAlert uses the microphone so you can ask grounded voice questions about active alerts.",
+        "NSPhotoLibraryUsageDescription": "ClearAlert lets you pick a supply or hazard photo to analyze in context of the active alert.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "me.umangraval.clearalert",
+      "versionCode": 1,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0B0C0E",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -25,7 +42,13 @@
       "expo-sharing",
       "expo-image",
       "expo-audio",
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ClearAlert uses your location to fetch local official emergency alerts and nearby verified shelters."
+        }
+      ]
     ]
   }
 }

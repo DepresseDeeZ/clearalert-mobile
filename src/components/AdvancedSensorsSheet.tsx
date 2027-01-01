@@ -313,6 +313,25 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
             </View>
           )}
 
+          {/* Plain-language metric explanation card */}
+          <View style={[styles.widgetCard, { backgroundColor: c.surface, gap: 8 }]}>
+            <Text style={[styles.sectionEyebrow, { color: c.labelSecondary, marginBottom: 2 }]}>
+              What these metrics mean
+            </Text>
+            <Text style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 19 }]}>
+              <Text style={{ fontWeight: '700', color: c.label }}>Exposure Index (0-100): </Text>
+              Summary of current public sensor thresholds (not a disaster prediction).
+            </Text>
+            <Text style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 19 }]}>
+              <Text style={{ fontWeight: '700', color: c.label }}>River ratio (m³/s): </Text>
+              Current GloFAS river flow divided by the seasonal mean (1.0x is normal).
+            </Text>
+            <Text style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 19 }]}>
+              <Text style={{ fontWeight: '700', color: c.label }}>Gusts &amp; rain: </Text>
+              Peak wind gusts and precipitation probabilities from Open-Meteo.
+            </Text>
+          </View>
+
           {/* Live Weather & Disaster News Widget */}
           <View style={[styles.widgetCard, { backgroundColor: c.surface, paddingBottom: 6 }]}>
             <View style={styles.rowBetween}>

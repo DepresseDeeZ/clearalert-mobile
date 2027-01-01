@@ -352,6 +352,7 @@ export default function App() {
                 language={language}
                 onSetStatus={handleSetStatus}
                 onAddMember={handleAddMember}
+                onSyncMembers={(nextMembers) => setMembers(nextMembers)}
               />
             )}
           </View>

@@ -291,3 +291,74 @@ test('tts returns honest unavailable status without fake audio when key is missi
     await ctx.close();
   }
 });
+
+test('auth register, duplicate check, login, token verify, account sync, and family room check-in work end-to-end', async () => {
+  const ctx = await startTestServer({ geminiKey: '', mapsKey: '', persistStore: false, authSecret: 'unit-test-secret-xyz' });
+  try {
+    const reg = await fetch(`${ctx.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'test@clearalert.local', password: 'strongpassword123', displayName: 'Umang' }),
+    });
+    assert.equal(reg.status, 201);
+    const regBody = await reg.json();
+    assert.equal(regBody.ok, true);
+    assert.ok(regBody.token);
+    assert.match(regBody.user.familyCode, /^CA-[A-Z0-9]{4}$/);
+
+    const dup = await fetch(`${ctx.baseUrl}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'test@clearalert.local', password: 'strongpassword123', displayName: 'Umang' }),
+    });
+    assert.equal(dup.status, 409);
+
+    const badLogin = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'test@clearalert.local', password: 'wrongpassword' }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    const login = await fetch(`${ctx.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'test@clearalert.local', password: 'strongpassword123' }),
+    });
+    assert.equal(login.status, 200);
+    const { token, user } = await login.json();
+
+    const unauth = await fetch(`${ctx.baseUrl}/api/auth/me`);
+    assert.equal(unauth.status, 401);
+
+    const me = await fetch(`${ctx.baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(me.status, 200);
+
+    const sync = await fetch(`${ctx.baseUrl}/api/account/sync`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ language: 'de', profile: { cityId: 'paderborn', city: 'Paderborn, DE' } }),
+    });
+    assert.equal(sync.status, 200);
+    assert.equal((await sync.json()).user.language, 'de');
+
+    const postFam = await fetch(`${ctx.baseUrl}/api/family/${user.familyCode}/checkin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        member: { id: 'm-1', name: 'Dadi', role: 'elderly', age: 74, status: 'safe', note: 'Upstairs' },
+      }),
+    });
+    assert.equal(postFam.status, 200);
+
+    const getFam = await fetch(`${ctx.baseUrl}/api/family/${user.familyCode}`);
+    assert.equal(getFam.status, 200);
+    const famBody = await getFam.json();
+    assert.equal(famBody.members.length, 1);
+    assert.equal(famBody.members[0].status, 'safe');
+  } finally {
+    await ctx.close();
+  }
+});
