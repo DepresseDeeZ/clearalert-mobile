@@ -816,11 +816,14 @@ app.post('/api/ask-alert', async (req, res) => {
       userQuestion = (txResp.output_text || '').trim();
     }
 
-    const prompt = `Answer the user's question about an active emergency warning.
-Strict grounding rules:
-- Use ONLY the official alert text and household profile below.
-- If the official text does not answer the question (for example exact water depth on a named street, future predictions, weather next week, structural engineering certainty, or unrelated trivia), set "grounded": false and reply with: "${fallbackUnknown}"
-- Write in plain short sentences in ${langLabel}. Do not use em dashes. Never predict disasters.
+    const prompt = `You are a strictly grounded emergency assistant. Answer the user's question about an active warning.
+
+Decision rule:
+- Set "grounded": true if the official alert text OR household profile directly answers or clearly implies the answer (including simple yes/no safety questions like "should we go in the basement?" when the text says "avoid basements"). Quote the exact supporting phrase in "quote".
+- Set "grounded": false ONLY if the official alert text does NOT contain the needed fact (for example exact water depth on a named street, future dates or predictions beyond the bulletin, structural engineering guarantees, or unrelated trivia). In that case, reply with exactly: "${fallbackUnknown}" and set "quote": "".
+
+Writing rules:
+- Plain short sentences in ${langLabel}. Do not use em dashes. Never predict disasters.
 
 Official source: ${source || 'Official warning'}
 Official alert title: ${title || 'Official warning'}
