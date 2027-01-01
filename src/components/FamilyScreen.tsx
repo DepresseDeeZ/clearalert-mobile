@@ -1,88 +1,153 @@
-import React from 'react';
-import { ScrollView, Share, StyleSheet, Text, View } from 'react-native';
-import { AlertTriangle, CheckCircle2, Share2 } from 'lucide-react-native';
-import { CheckInStatus, HouseholdMember } from '../lib/types';
-import { COLORS, RADIUS, SPACE } from '../lib/theme';
+import React, { useState } from 'react';
+import { ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AlertTriangle, CheckCircle2, Plus, Share2 } from 'lucide-react-native';
+import { CheckInStatus, HouseholdMember, Language } from '../lib/types';
+import { COPY } from '../lib/i18n';
+import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
 
 interface FamilyScreenProps {
   members: HouseholdMember[];
   familyCode: string;
+  language: Language;
   onSetStatus: (id: string, status: CheckInStatus) => void;
+  onAddMember: (name: string, age: number, note: string) => void;
 }
 
 export const FamilyScreen: React.FC<FamilyScreenProps> = ({
   members,
   familyCode,
+  language,
   onSetStatus,
+  onAddMember,
 }) => {
+  const c = usePalette();
+  const t = COPY[language].family;
+
+  const [newName, setNewName] = useState('');
+  const [newAge, setNewAge] = useState('');
+  const [showAdd, setShowAdd] = useState(false);
+
   const safeCount = members.filter((m) => m.status === 'safe').length;
   const helpCount = members.filter((m) => m.status === 'need_help').length;
 
   const shareSummary = async () => {
     const lines = [
-      `ClearAlert check-in (code ${familyCode}):`,
+      `ClearAlert (${familyCode}):`,
       ...members.map(
         (m) =>
-          `${m.name}: ${m.status === 'safe' ? 'Safe' : m.status === 'need_help' ? 'Needs help' : 'Pending'}`
+          `${m.name}: ${m.status === 'safe' ? t.imSafe : m.status === 'need_help' ? t.needHelp : 'Pending'}`
       ),
     ].join('\n');
     await Share.share({ message: lines });
   };
 
-  return (
-    <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-      <View style={styles.headerBlock}>
-        <Text style={styles.eyebrow}>FAMILY CODE {familyCode}</Text>
-        <Text style={styles.bigStatus} allowFontScaling>
-          {safeCount} of {members.length} safe
-          {helpCount > 0 ? `, ${helpCount} needs help` : ''}
-        </Text>
-        <Text style={styles.syncNote}>
-          Stored on this device now. Add Supabase URL and anon key in .env to sync two phones live using supabase/family_checkin.sql.
-        </Text>
+  const handleAdd = () => {
+    if (!newName.trim()) return;
+    onAddMember(newName.trim(), Number(newAge) || 30, 'Added on device');
+    setNewName('');
+    setNewAge('');
+    setShowAdd(false);
+  };
 
-        <ScalePressable onPress={shareSummary} style={styles.shareBtn}>
-          <Share2 size={16} color={COLORS.ink} strokeWidth={2} />
-          <Text style={styles.shareText}>Share status text</Text>
-        </ScalePressable>
+  return (
+    <ScrollView
+      style={{ backgroundColor: c.bg }}
+      contentContainerStyle={styles.scroll}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={[styles.summaryCard, { backgroundColor: c.surface }]}>
+        <Text style={[styles.eyebrow, { color: c.labelSecondary }]}>
+          {t.codePrefix} {familyCode}
+        </Text>
+        <Text style={[TYPE.title1, { color: c.label }]} allowFontScaling>
+          {safeCount}/{members.length} {t.safeSuffix}
+          {helpCount > 0 ? `, ${helpCount} ${t.needsHelpSuffix}` : ''}
+        </Text>
+        <Text style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 19 }]}>{t.syncNote}</Text>
+
+        <View style={styles.topBtns}>
+          <ScalePressable onPress={shareSummary} style={[styles.actionPill, { backgroundColor: c.blueBg }]}>
+            <Share2 size={15} color={c.blue} strokeWidth={2.1} />
+            <Text style={[styles.pillText, { color: c.blue }]}>{t.shareStatus}</Text>
+          </ScalePressable>
+          <ScalePressable
+            onPress={() => setShowAdd((v) => !v)}
+            style={[styles.actionPill, { backgroundColor: c.fill }]}
+          >
+            <Plus size={15} color={c.label} strokeWidth={2.2} />
+            <Text style={[styles.pillText, { color: c.label }]}>{t.addMember}</Text>
+          </ScalePressable>
+        </View>
       </View>
 
-      <View style={styles.list}>
-        {members.map((m) => {
+      {showAdd && (
+        <View style={[styles.addCard, { backgroundColor: c.surface }]}>
+          <TextInput
+            value={newName}
+            onChangeText={setNewName}
+            placeholder="Name"
+            placeholderTextColor={c.labelTertiary}
+            style={[styles.input, { color: c.label, borderColor: c.separatorOpaque, backgroundColor: c.bg }]}
+          />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <TextInput
+              value={newAge}
+              onChangeText={setNewAge}
+              placeholder={t.age}
+              keyboardType="number-pad"
+              placeholderTextColor={c.labelTertiary}
+              style={[styles.input, { flex: 1, color: c.label, borderColor: c.separatorOpaque, backgroundColor: c.bg }]}
+            />
+            <ScalePressable onPress={handleAdd} style={[styles.addSaveBtn, { backgroundColor: c.blue }]}>
+              <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 15 }}>Save</Text>
+            </ScalePressable>
+          </View>
+        </View>
+      )}
+
+      <View style={[styles.group, { backgroundColor: c.surface }]}>
+        {members.map((m, idx) => {
           const isSafe = m.status === 'safe';
           const needsHelp = m.status === 'need_help';
           return (
-            <View key={m.id} style={styles.row}>
+            <View
+              key={m.id}
+              style={[
+                styles.row,
+                idx < members.length - 1 && {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: c.separator,
+                },
+              ]}
+            >
               <View style={styles.memberTop}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.name} allowFontScaling>
-                    {m.name}
-                  </Text>
-                  <Text style={styles.note}>
-                    Age {m.age}. {m.note}
+                  <Text style={[TYPE.headline, { fontSize: 16, color: c.label }]}>{m.name}</Text>
+                  <Text style={[TYPE.footnote, { color: c.labelSecondary, marginTop: 2 }]}>
+                    {t.age} {m.age}. {m.note}
                   </Text>
                 </View>
-                {isSafe && <CheckCircle2 size={20} color={COLORS.safe} strokeWidth={2} />}
-                {needsHelp && <AlertTriangle size={20} color={COLORS.danger} strokeWidth={2} />}
+                {isSafe && <CheckCircle2 size={20} color={c.green} strokeWidth={2.2} />}
+                {needsHelp && <AlertTriangle size={20} color={c.red} strokeWidth={2.2} />}
               </View>
 
               <View style={styles.btnRow}>
                 <ScalePressable
                   onPress={() => onSetStatus(m.id, 'safe')}
-                  style={[styles.statusBtn, isSafe && styles.safeActive]}
+                  style={[styles.statusBtn, { backgroundColor: isSafe ? c.green : c.greenBg }]}
                 >
-                  <Text style={[styles.statusText, { color: isSafe ? '#FFFFFF' : COLORS.safe }]}>
-                    I am safe
+                  <Text style={[styles.statusText, { color: isSafe ? '#FFFFFF' : c.green }]}>
+                    {t.imSafe}
                   </Text>
                 </ScalePressable>
 
                 <ScalePressable
                   onPress={() => onSetStatus(m.id, 'need_help')}
-                  style={[styles.statusBtn, { borderColor: COLORS.danger }, needsHelp && styles.helpActive]}
+                  style={[styles.statusBtn, { backgroundColor: needsHelp ? c.red : c.redBg }]}
                 >
-                  <Text style={[styles.statusText, { color: needsHelp ? '#FFFFFF' : COLORS.danger }]}>
-                    I need help
+                  <Text style={[styles.statusText, { color: needsHelp ? '#FFFFFF' : c.red }]}>
+                    {t.needHelp}
                   </Text>
                 </ScalePressable>
               </View>
@@ -95,47 +160,44 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: SPACE.xl, paddingTop: SPACE.lg, paddingBottom: 40, gap: SPACE.xl },
-  headerBlock: { gap: SPACE.sm },
-  eyebrow: { fontSize: 12, fontWeight: '700', color: COLORS.inkMuted, letterSpacing: 0.8 },
-  bigStatus: { fontSize: 30, fontWeight: '800', color: COLORS.ink, letterSpacing: -0.6 },
-  syncNote: { fontSize: 13.5, color: COLORS.inkSecondary, lineHeight: 20 },
-  shareBtn: {
-    marginTop: 4,
-    alignSelf: 'flex-start',
+  scroll: { paddingHorizontal: SPACE.lg, paddingTop: SPACE.sm, paddingBottom: 120, gap: SPACE.lg },
+  summaryCard: { borderRadius: RADIUS.group, padding: SPACE.xl, gap: SPACE.sm },
+  eyebrow: { fontSize: 11.5, fontWeight: '600', letterSpacing: 0.6 },
+  topBtns: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  actionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 16,
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 14,
     borderRadius: RADIUS.button,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
   },
-  shareText: { fontSize: 14, fontWeight: '600', color: COLORS.ink },
-  list: { borderTopWidth: 1, borderTopColor: COLORS.divider },
-  row: {
-    paddingVertical: SPACE.lg,
-    gap: SPACE.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
+  pillText: { fontSize: 14, fontWeight: '600' },
+  addCard: { borderRadius: RADIUS.group, padding: SPACE.lg, gap: 10 },
+  input: {
+    minHeight: 44,
+    borderRadius: 11,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    fontSize: 15,
   },
+  addSaveBtn: {
+    minHeight: 44,
+    paddingHorizontal: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  group: { borderRadius: RADIUS.group, overflow: 'hidden' },
+  row: { padding: SPACE.lg, gap: SPACE.md },
   memberTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  name: { fontSize: 16.5, fontWeight: '700', color: COLORS.ink },
-  note: { fontSize: 13.5, color: COLORS.inkSecondary, marginTop: 2 },
   btnRow: { flexDirection: 'row', gap: 10 },
   statusBtn: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 44,
     borderRadius: RADIUS.button,
-    borderWidth: 1,
-    borderColor: COLORS.safe,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.surface,
   },
-  safeActive: { backgroundColor: COLORS.safe, borderColor: COLORS.safe },
-  helpActive: { backgroundColor: COLORS.danger, borderColor: COLORS.danger },
-  statusText: { fontSize: 14.5, fontWeight: '700' },
+  statusText: { fontSize: 14.5, fontWeight: '600' },
 });

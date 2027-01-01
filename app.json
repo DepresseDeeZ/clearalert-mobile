@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "ca-expo-tmp",
-    "slug": "ca-expo-tmp",
-    "version": "1.0.0",
+    "name": "ClearAlert",
+    "slug": "clearalert",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },
@@ -24,7 +24,8 @@
     "plugins": [
       "expo-sharing",
       "expo-image",
-      "expo-audio"
+      "expo-audio",
+      "expo-asset"
     ]
   }
 }

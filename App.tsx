@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { BlurView } from 'expo-blur';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Bell, Package, Users } from 'lucide-react-native';
+import { Bell, Package, Settings, Users } from 'lucide-react-native';
 import {
   AlertMode,
   CachedAlertSnapshot,
@@ -24,8 +25,11 @@ import {
   loadCachedShelters,
 } from './src/lib/api';
 import { FALLBACK_SHELTERS, getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES } from './src/data/presets';
-import { COLORS, RADIUS, SPACE } from './src/lib/theme';
+import { COPY } from './src/lib/i18n';
+import { AppearancePref, RADIUS, resolvePalette, SPACE, ThemeProvider } from './src/lib/theme';
 import { ScalePressable } from './src/components/ScalePressable';
+import { WelcomeScreen } from './src/components/WelcomeScreen';
+import { SettingsSheet } from './src/components/SettingsSheet';
 import { NowScreen } from './src/components/NowScreen';
 import { PrepareScreen } from './src/components/PrepareScreen';
 import { FamilyScreen } from './src/components/FamilyScreen';
@@ -35,13 +39,19 @@ import { InAppMapSheet } from './src/components/InAppMapSheet';
 import { AdvancedSensorsSheet } from './src/components/AdvancedSensorsSheet';
 import { OfflineCardSheet } from './src/components/OfflineCardSheet';
 
-const STATE_KEY = '@clearalert_state_v2';
+const STATE_KEY = '@clearalert_state_v3';
 
 export default function App() {
+  const systemScheme = useColorScheme();
+  const [appearance, setAppearance] = useState<AppearancePref>('system');
+  const [showWelcome, setShowWelcome] = useState(true);
+  const [hydrated, setHydrated] = useState(false);
+
   const [tab, setTab] = useState<TabId>('now');
   const [language, setLanguage] = useState<Language>('en');
   const [mode, setMode] = useState<AlertMode>('live');
   const [familyCode] = useState('PB-4829');
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const [alertSnapshot, setAlertSnapshot] = useState<CachedAlertSnapshot>({
     source: 'DWD (BrightSky API)',
@@ -59,7 +69,6 @@ export default function App() {
   const [supplies, setSupplies] = useState<SupplyItem[]>(INITIAL_SUPPLIES);
   const [members, setMembers] = useState<HouseholdMember[]>(INITIAL_MEMBERS);
 
-  // Sheet states (all stay inside the app)
   const [officialOpen, setOfficialOpen] = useState<{
     visible: boolean;
     summary: string;
@@ -77,7 +86,12 @@ export default function App() {
     rawText: '',
   });
 
-  // Paint cached data immediately, then refresh in background
+  const palette = useMemo(
+    () => resolvePalette(appearance, systemScheme),
+    [appearance, systemScheme]
+  );
+  const t = COPY[language];
+
   const refreshAll = useCallback(async () => {
     setRefreshing(true);
     const [dwdRes, hazRes, shRes] = await Promise.all([
@@ -105,10 +119,12 @@ export default function App() {
         try {
           const parsed = JSON.parse(savedRaw);
           if (parsed.language) setLanguage(parsed.language);
+          if (parsed.appearance) setAppearance(parsed.appearance);
           if (parsed.supplies) setSupplies(parsed.supplies);
           if (parsed.members) setMembers(parsed.members);
+          if (parsed.onboarded) setShowWelcome(false);
         } catch {
-          // ignore malformed saved state
+          // ignore
         }
       }
       if (cachedAlerts) setAlertSnapshot(cachedAlerts);
@@ -117,13 +133,18 @@ export default function App() {
         setShelters(cachedSh.shelters);
         setShelterSource(cachedSh.source);
       }
+      setHydrated(true);
       refreshAll();
     })();
   }, [refreshAll]);
 
   useEffect(() => {
-    AsyncStorage.setItem(STATE_KEY, JSON.stringify({ language, supplies, members })).catch(() => {});
-  }, [language, supplies, members]);
+    if (!hydrated) return;
+    AsyncStorage.setItem(
+      STATE_KEY,
+      JSON.stringify({ language, appearance, supplies, members, onboarded: !showWelcome })
+    ).catch(() => {});
+  }, [language, appearance, supplies, members, showWelcome, hydrated]);
 
   const currentPlan = useMemo(
     () => getLocalizedPlan(mode, language, alertSnapshot.alerts[0] || null),
@@ -142,188 +163,332 @@ export default function App() {
     );
   };
 
+  const handleAddMember = (name: string, age: number, note: string) => {
+    setMembers((prev) => [
+      ...prev,
+      {
+        id: `m-${Date.now()}`,
+        name,
+        role: 'adult',
+        age,
+        note,
+        status: 'pending',
+        updatedAt: new Date().toISOString(),
+      },
+    ]);
+  };
+
   const tabs: { id: TabId; label: string; icon: (active: boolean) => React.ReactNode }[] = [
-    { id: 'now', label: 'Now', icon: (a) => <Bell size={20} color={a ? COLORS.ink : COLORS.inkMuted} strokeWidth={a ? 2.25 : 1.9} /> },
-    { id: 'prepare', label: 'Prepare', icon: (a) => <Package size={20} color={a ? COLORS.ink : COLORS.inkMuted} strokeWidth={a ? 2.25 : 1.9} /> },
-    { id: 'family', label: 'Family', icon: (a) => <Users size={20} color={a ? COLORS.ink : COLORS.inkMuted} strokeWidth={a ? 2.25 : 1.9} /> },
+    {
+      id: 'now',
+      label: t.tabs.now,
+      icon: (a) => <Bell size={20} color={a ? palette.blue : palette.labelTertiary} strokeWidth={a ? 2.3 : 1.9} />,
+    },
+    {
+      id: 'prepare',
+      label: t.tabs.prepare,
+      icon: (a) => <Package size={20} color={a ? palette.blue : palette.labelTertiary} strokeWidth={a ? 2.3 : 1.9} />,
+    },
+    {
+      id: 'family',
+      label: t.tabs.family,
+      icon: (a) => <Users size={20} color={a ? palette.blue : palette.labelTertiary} strokeWidth={a ? 2.3 : 1.9} />,
+    },
   ];
 
+  const themeCtx = useMemo(
+    () => ({ palette, preference: appearance, setPreference: setAppearance }),
+    [palette, appearance]
+  );
+
+  if (showWelcome) {
+    return (
+      <ThemeProvider value={themeCtx}>
+        <SafeAreaProvider>
+          <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
+          <WelcomeScreen
+            language={language}
+            onLanguageChange={setLanguage}
+            onContinue={() => setShowWelcome(false)}
+          />
+        </SafeAreaProvider>
+      </ThemeProvider>
+    );
+  }
+
   return (
-    <SafeAreaProvider>
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-        <StatusBar style="dark" />
+    <ThemeProvider value={themeCtx}>
+      <SafeAreaProvider>
+        <SafeAreaView style={[styles.root, { backgroundColor: palette.bg }]} edges={['top']}>
+          <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
 
-        {/* Calm minimal header */}
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.brand}>ClearAlert</Text>
-            <Text style={styles.city}>Paderborn</Text>
-          </View>
+          {/* Clean Apple navigation header */}
+          <View style={styles.header}>
+            <View>
+              <Text style={[styles.brand, { color: palette.label }]}>{t.brand}</Text>
+              <Text style={[styles.city, { color: palette.labelSecondary }]}>{t.city}</Text>
+            </View>
 
-          <View style={styles.langSwitch}>
-            {(['en', 'hi', 'de'] as Language[]).map((l) => {
-              const active = language === l;
-              return (
-                <ScalePressable
-                  key={l}
-                  onPress={() => setLanguage(l)}
-                  style={[styles.langBtn, active && styles.langBtnActive]}
-                >
-                  <Text style={[styles.langText, active && styles.langTextActive]}>
-                    {l.toUpperCase()}
-                  </Text>
-                </ScalePressable>
-              );
-            })}
-          </View>
-        </View>
+            <View style={styles.headerRight}>
+              <View style={[styles.langSwitch, { backgroundColor: palette.fill }]}>
+                {(['en', 'hi', 'de'] as Language[]).map((l) => {
+                  const active = language === l;
+                  return (
+                    <ScalePressable
+                      key={l}
+                      onPress={() => setLanguage(l)}
+                      style={[
+                        styles.langBtn,
+                        active && { backgroundColor: palette.surface },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.langText,
+                          { color: active ? palette.label : palette.labelSecondary },
+                        ]}
+                      >
+                        {l.toUpperCase()}
+                      </Text>
+                    </ScalePressable>
+                  );
+                })}
+              </View>
 
-        <View style={styles.body}>
-          {tab === 'now' && (
-            <NowScreen
-              language={language}
-              mode={mode}
-              onModeChange={setMode}
-              alertSnapshot={alertSnapshot}
-              offline={offline}
-              refreshing={refreshing}
-              onRefresh={refreshAll}
-              onOpenOfficial={(summary, rawText, title, source, isTest) =>
-                setOfficialOpen({ visible: true, summary, rawText, title, source, isTest })
-              }
-              onOpenMap={() => setMapOpen(true)}
-              onOpenAsk={(title, rawText) => setAskOpen({ visible: true, title, rawText })}
-              onOpenSensors={() => setSensorsOpen(true)}
-            />
-          )}
-          {tab === 'prepare' && (
-            <PrepareScreen
-              supplies={supplies}
-              householdCount={members.length}
-              language={language}
-              onUpdateQty={handleUpdateQty}
-              onOpenOfflineCard={() => setOfflineCardOpen(true)}
-            />
-          )}
-          {tab === 'family' && (
-            <FamilyScreen
-              members={members}
-              familyCode={familyCode}
-              onSetStatus={handleSetStatus}
-            />
-          )}
-        </View>
-
-        {/* Clean 3-tab bar */}
-        <View style={styles.tabBar}>
-          {tabs.map((t) => {
-            const active = tab === t.id;
-            return (
               <ScalePressable
-                key={t.id}
-                onPress={() => setTab(t.id)}
-                style={styles.tabItem}
-                haptic={false}
+                onPress={() => setSettingsOpen(true)}
+                style={[styles.settingsBtn, { backgroundColor: palette.surface }]}
+                accessibilityLabel="Open settings"
               >
-                {t.icon(active)}
-                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{t.label}</Text>
+                <Settings size={18} color={palette.label} strokeWidth={2} />
               </ScalePressable>
-            );
-          })}
-        </View>
+            </View>
+          </View>
 
-        <OfficialSheet
-          visible={officialOpen.visible}
-          onClose={() => setOfficialOpen((s) => ({ ...s, visible: false }))}
-          summary={officialOpen.summary}
-          officialText={officialOpen.rawText}
-          title={officialOpen.title}
-          source={officialOpen.source}
-          isTest={officialOpen.isTest}
-          fetchedAt={alertSnapshot.fetchedAt}
-        />
+          <View style={styles.body}>
+            {tab === 'now' && (
+              <NowScreen
+                language={language}
+                mode={mode}
+                onModeChange={setMode}
+                alertSnapshot={alertSnapshot}
+                offline={offline}
+                refreshing={refreshing}
+                onRefresh={refreshAll}
+                onOpenOfficial={(summary, rawText, title, source, isTest) =>
+                  setOfficialOpen({ visible: true, summary, rawText, title, source, isTest })
+                }
+                onOpenMap={() => setMapOpen(true)}
+                onOpenAsk={(title, rawText) => setAskOpen({ visible: true, title, rawText })}
+                onOpenSensors={() => setSensorsOpen(true)}
+              />
+            )}
+            {tab === 'prepare' && (
+              <PrepareScreen
+                supplies={supplies}
+                householdCount={members.length}
+                language={language}
+                onUpdateQty={handleUpdateQty}
+                onOpenOfflineCard={() => setOfflineCardOpen(true)}
+              />
+            )}
+            {tab === 'family' && (
+              <FamilyScreen
+                members={members}
+                familyCode={familyCode}
+                language={language}
+                onSetStatus={handleSetStatus}
+                onAddMember={handleAddMember}
+              />
+            )}
+          </View>
 
-        <InAppMapSheet
-          visible={mapOpen}
-          onClose={() => setMapOpen(false)}
-          shelters={shelters}
-          source={shelterSource}
-        />
+          {/* Liquid Glass Floating Tab Bar (navigation chrome only, per Apple HIG) */}
+          <View style={styles.floatingTabWrap}>
+            {Platform.OS === 'web' ? (
+              <View
+                style={[
+                  styles.glassBar,
+                  {
+                    backgroundColor: palette.glassBg,
+                    borderColor: palette.glassBorder,
+                    // @ts-ignore web blur enhancement
+                    backdropFilter: 'blur(22px) saturate(180%)',
+                  },
+                ]}
+              >
+                {tabs.map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <ScalePressable
+                      key={item.id}
+                      onPress={() => setTab(item.id)}
+                      style={styles.tabItem}
+                      haptic={false}
+                    >
+                      {item.icon(active)}
+                      <Text
+                        style={[
+                          styles.tabLabel,
+                          { color: active ? palette.blue : palette.labelTertiary, fontWeight: active ? '700' : '500' },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </ScalePressable>
+                  );
+                })}
+              </View>
+            ) : (
+              <BlurView
+                intensity={70}
+                tint={palette.mode === 'dark' ? 'dark' : 'light'}
+                style={[styles.glassBar, { borderColor: palette.glassBorder, overflow: 'hidden' }]}
+              >
+                {tabs.map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <ScalePressable
+                      key={item.id}
+                      onPress={() => setTab(item.id)}
+                      style={styles.tabItem}
+                      haptic={false}
+                    >
+                      {item.icon(active)}
+                      <Text
+                        style={[
+                          styles.tabLabel,
+                          { color: active ? palette.blue : palette.labelTertiary, fontWeight: active ? '700' : '500' },
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </ScalePressable>
+                  );
+                })}
+              </BlurView>
+            )}
+          </View>
 
-        <AskVoiceSheet
-          visible={askOpen.visible}
-          onClose={() => setAskOpen((s) => ({ ...s, visible: false }))}
-          title={askOpen.title}
-          officialText={askOpen.rawText}
-          household={members}
-          language={language}
-        />
+          <SettingsSheet
+            visible={settingsOpen}
+            onClose={() => setSettingsOpen(false)}
+            language={language}
+            onLanguageChange={setLanguage}
+            onShowWelcome={() => setShowWelcome(true)}
+          />
 
-        <AdvancedSensorsSheet
-          visible={sensorsOpen}
-          onClose={() => setSensorsOpen(false)}
-          data={hazards}
-          onRefresh={refreshAll}
-          loading={refreshing}
-        />
+          <OfficialSheet
+            visible={officialOpen.visible}
+            onClose={() => setOfficialOpen((s) => ({ ...s, visible: false }))}
+            summary={officialOpen.summary}
+            officialText={officialOpen.rawText}
+            title={officialOpen.title}
+            source={officialOpen.source}
+            isTest={officialOpen.isTest}
+            fetchedAt={alertSnapshot.fetchedAt}
+            language={language}
+          />
 
-        <OfflineCardSheet
-          visible={offlineCardOpen}
-          onClose={() => setOfflineCardOpen(false)}
-          headline={currentPlan.headline}
-          steps={currentPlan.steps}
-          members={members}
-          savedAt={alertSnapshot.fetchedAt}
-        />
-      </SafeAreaView>
-    </SafeAreaProvider>
+          <InAppMapSheet
+            visible={mapOpen}
+            onClose={() => setMapOpen(false)}
+            shelters={shelters}
+            source={shelterSource}
+            language={language}
+          />
+
+          <AskVoiceSheet
+            visible={askOpen.visible}
+            onClose={() => setAskOpen((s) => ({ ...s, visible: false }))}
+            title={askOpen.title}
+            officialText={askOpen.rawText}
+            household={members}
+            language={language}
+          />
+
+          <AdvancedSensorsSheet
+            visible={sensorsOpen}
+            onClose={() => setSensorsOpen(false)}
+            data={hazards}
+            onRefresh={refreshAll}
+            loading={refreshing}
+            language={language}
+          />
+
+          <OfflineCardSheet
+            visible={offlineCardOpen}
+            onClose={() => setOfflineCardOpen(false)}
+            headline={currentPlan.headline}
+            steps={currentPlan.steps}
+            members={members}
+            savedAt={alertSnapshot.fetchedAt}
+            language={language}
+          />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    </ThemeProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.canvas },
+  root: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACE.xl,
+    paddingHorizontal: SPACE.lg,
     paddingVertical: SPACE.md,
-    backgroundColor: COLORS.canvas,
   },
-  brand: { fontSize: 18, fontWeight: '800', color: COLORS.ink, letterSpacing: -0.4 },
-  city: { fontSize: 12.5, fontWeight: '500', color: COLORS.inkMuted, marginTop: 1 },
+  brand: { fontSize: 20, fontWeight: '700', letterSpacing: -0.4 },
+  city: { fontSize: 12.5, fontWeight: '500', marginTop: 1 },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   langSwitch: {
     flexDirection: 'row',
-    backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADIUS.pill,
     padding: 3,
   },
   langBtn: {
-    minWidth: 36,
-    minHeight: 30,
+    minWidth: 34,
+    minHeight: 28,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
+    paddingHorizontal: 7,
   },
-  langBtnActive: { backgroundColor: COLORS.surface },
-  langText: { fontSize: 11.5, fontWeight: '700', color: COLORS.inkMuted },
-  langTextActive: { color: COLORS.ink },
+  langText: { fontSize: 11, fontWeight: '700' },
+  settingsBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   body: { flex: 1 },
-  tabBar: {
+  floatingTabWrap: {
+    position: 'absolute',
+    left: SPACE.xl,
+    right: SPACE.xl,
+    bottom: 16,
+  },
+  glassBar: {
     flexDirection: 'row',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.divider,
-    backgroundColor: COLORS.surface,
+    borderRadius: 30,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 8,
+    paddingHorizontal: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 6,
   },
   tabItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
-    minHeight: 48,
+    gap: 2,
+    minHeight: 46,
   },
-  tabLabel: { fontSize: 11.5, fontWeight: '600', color: COLORS.inkMuted },
-  tabLabelActive: { color: COLORS.ink, fontWeight: '700' },
+  tabLabel: { fontSize: 11 },
 });

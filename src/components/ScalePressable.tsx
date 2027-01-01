@@ -28,8 +28,6 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
     return () => sub.remove();
   }, []);
 
-  // Forward layout sizing props (flex, width, alignSelf) to outer Pressable so
-  // flex-row tab bars and button groups distribute evenly on both native and web.
   const flat = StyleSheet.flatten(style) || {};
   const outerStyle: ViewStyle = {
     ...(flat.flex !== undefined ? { flex: flat.flex } : {}),
@@ -44,7 +42,7 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
       Animated.timing(scale, {
         toValue: MOTION.pressScale,
         duration: MOTION.pressMs,
-        useNativeDriver: true,
+        useNativeDriver: MOTION.useNativeDriver,
       }).start();
     }
     onPressIn?.(e);
@@ -54,9 +52,9 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
     if (!reduceMotion) {
       Animated.spring(scale, {
         toValue: 1,
-        speed: 28,
+        speed: 30,
         bounciness: 0,
-        useNativeDriver: true,
+        useNativeDriver: MOTION.useNativeDriver,
       }).start();
     }
     onPressOut?.(e);

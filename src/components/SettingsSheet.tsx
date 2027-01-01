@@ -1,0 +1,148 @@
+import React from 'react';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Check, RotateCcw } from 'lucide-react-native';
+import { Language } from '../lib/types';
+import { COPY } from '../lib/i18n';
+import { AppearancePref, RADIUS, SPACE, TYPE, usePalette, useThemePref } from '../lib/theme';
+import { ScalePressable } from './ScalePressable';
+
+interface SettingsSheetProps {
+  visible: boolean;
+  onClose: () => void;
+  language: Language;
+  onLanguageChange: (l: Language) => void;
+  onShowWelcome: () => void;
+}
+
+export const SettingsSheet: React.FC<SettingsSheetProps> = ({
+  visible,
+  onClose,
+  language,
+  onLanguageChange,
+  onShowWelcome,
+}) => {
+  const c = usePalette();
+  const { preference, setPreference } = useThemePref();
+  const t = COPY[language].settings;
+  const doneLabel = COPY[language].actions.done;
+
+  const appearances: { id: AppearancePref; label: string }[] = [
+    { id: 'system', label: t.system },
+    { id: 'light', label: t.light },
+    { id: 'dark', label: t.dark },
+  ];
+
+  const langs: { code: Language; label: string }[] = [
+    { code: 'en', label: 'English' },
+    { code: 'hi', label: 'हिन्दी' },
+    { code: 'de', label: 'Deutsch' },
+  ];
+
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top', 'bottom']}>
+        <View style={[styles.header, { borderBottomColor: c.separator }]}>
+          <Text style={[TYPE.headline, { color: c.label }]}>{t.title}</Text>
+          <ScalePressable onPress={onClose} style={styles.doneBtn}>
+            <Text style={[TYPE.headline, { color: c.blue }]}>{doneLabel}</Text>
+          </ScalePressable>
+        </View>
+
+        <ScrollView contentContainerStyle={styles.body}>
+          <Text style={[styles.groupLabel, { color: c.labelSecondary }]}>{t.appearance}</Text>
+          <View style={[styles.group, { backgroundColor: c.surface }]}>
+            {appearances.map((a, idx) => (
+              <ScalePressable
+                key={a.id}
+                onPress={() => setPreference(a.id)}
+                style={[
+                  styles.row,
+                  idx < appearances.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: c.separator,
+                  },
+                ]}
+              >
+                <Text style={[TYPE.body, { color: c.label }]}>{a.label}</Text>
+                {preference === a.id && <Check size={18} color={c.blue} strokeWidth={2.5} />}
+              </ScalePressable>
+            ))}
+          </View>
+
+          <Text style={[styles.groupLabel, { color: c.labelSecondary }]}>{t.language}</Text>
+          <View style={[styles.group, { backgroundColor: c.surface }]}>
+            {langs.map((l, idx) => (
+              <ScalePressable
+                key={l.code}
+                onPress={() => onLanguageChange(l.code)}
+                style={[
+                  styles.row,
+                  idx < langs.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: c.separator,
+                  },
+                ]}
+              >
+                <Text style={[TYPE.body, { color: c.label }]}>{l.label}</Text>
+                {language === l.code && <Check size={18} color={c.blue} strokeWidth={2.5} />}
+              </ScalePressable>
+            ))}
+          </View>
+
+          <View style={[styles.group, { backgroundColor: c.surface, marginTop: SPACE.md }]}>
+            <ScalePressable
+              onPress={() => {
+                onClose();
+                onShowWelcome();
+              }}
+              style={styles.row}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <RotateCcw size={17} color={c.blue} strokeWidth={2} />
+                <Text style={[TYPE.body, { color: c.blue }]}>{t.showWelcome}</Text>
+              </View>
+            </ScalePressable>
+          </View>
+
+          <View style={styles.footerInfo}>
+            <Text style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 19 }]}>{t.dataSource}</Text>
+            <Text style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 19, marginTop: 8 }]}>{t.safetyRule}</Text>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACE.xl,
+    paddingVertical: SPACE.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  doneBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
+  body: { padding: SPACE.xl, gap: SPACE.sm, paddingBottom: 40 },
+  groupLabel: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    paddingHorizontal: 12,
+    marginTop: SPACE.md,
+    marginBottom: 4,
+  },
+  group: { borderRadius: RADIUS.group, overflow: 'hidden' },
+  row: {
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACE.lg,
+  },
+  footerInfo: { paddingHorizontal: 12, marginTop: SPACE.xl },
+});

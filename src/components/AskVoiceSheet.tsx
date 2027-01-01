@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Speech from 'expo-speech';
-import { Mic, Send, Volume2, X } from 'lucide-react-native';
+import { Send, Volume2 } from 'lucide-react-native';
 import { askAboutAlert } from '../lib/api';
 import { HouseholdMember, Language } from '../lib/types';
-import { COLORS, lineHeightFor, RADIUS, SPACE } from '../lib/theme';
+import { COPY } from '../lib/i18n';
+import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
 
 interface AskVoiceSheetProps {
@@ -31,10 +32,11 @@ export const AskVoiceSheet: React.FC<AskVoiceSheetProps> = ({
   household,
   language,
 }) => {
+  const c = usePalette();
+  const t = COPY[language];
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{
-    transcript?: string;
     answer: string;
     grounded?: boolean;
     quote?: string;
@@ -54,7 +56,6 @@ export const AskVoiceSheet: React.FC<AskVoiceSheetProps> = ({
       language,
     });
     setResult({
-      transcript: resp.transcript || clean,
       answer: resp.answer,
       grounded: resp.grounded,
       quote: resp.quote,
@@ -72,21 +73,16 @@ export const AskVoiceSheet: React.FC<AskVoiceSheetProps> = ({
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <View style={styles.titleRow}>
-            <Mic size={20} color={COLORS.ink} strokeWidth={2} />
-            <Text style={styles.headerTitle} allowFontScaling>
-              Ask about this alert
-            </Text>
-          </View>
-          <ScalePressable onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close questions">
-            <X size={20} color={COLORS.ink} strokeWidth={2} />
+      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top', 'bottom']}>
+        <View style={[styles.header, { borderBottomColor: c.separator, backgroundColor: c.surface }]}>
+          <Text style={[TYPE.headline, { color: c.label }]}>{t.actions.askVoice}</Text>
+          <ScalePressable onPress={onClose} style={styles.doneBtn}>
+            <Text style={[TYPE.headline, { color: c.blue }]}>{t.actions.done}</Text>
           </ScalePressable>
         </View>
 
         <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-          <Text style={styles.helper} allowFontScaling>
+          <Text style={[TYPE.subheadline, { color: c.labelSecondary, lineHeight: 21 }]}>
             Answers come only from the official alert text and your household notes. If the alert does not say, ClearAlert tells you plainly.
           </Text>
 
@@ -95,57 +91,66 @@ export const AskVoiceSheet: React.FC<AskVoiceSheetProps> = ({
               value={question}
               onChangeText={setQuestion}
               placeholder="Ask in English, Hindi, or German"
-              placeholderTextColor={COLORS.inkMuted}
-              style={styles.input}
+              placeholderTextColor={c.labelTertiary}
+              style={[
+                styles.input,
+                { backgroundColor: c.surface, color: c.label, borderColor: c.separatorOpaque },
+              ]}
               returnKeyType="send"
               onSubmitEditing={() => submitQuestion(question)}
             />
             <ScalePressable
               onPress={() => submitQuestion(question)}
               disabled={loading || !question.trim()}
-              style={[styles.sendBtn, (!question.trim() || loading) && { opacity: 0.45 }]}
-              accessibilityLabel="Send question"
+              style={[
+                styles.sendBtn,
+                { backgroundColor: c.blue, opacity: loading || !question.trim() ? 0.45 : 1 },
+              ]}
             >
-              {loading ? (
-                <ActivityIndicator color="#FFFFFF" size="small" />
-              ) : (
-                <Send size={18} color="#FFFFFF" strokeWidth={2} />
-              )}
+              {loading ? <ActivityIndicator color="#FFFFFF" size="small" /> : <Send size={18} color="#FFFFFF" />}
             </ScalePressable>
           </View>
 
-          <View style={styles.chipSection}>
-            <Text style={styles.sectionLabel}>Try asking</Text>
-            {SAMPLE_QUESTIONS.map((q) => (
-              <ScalePressable key={q} onPress={() => submitQuestion(q)} style={styles.sampleRow}>
-                <Text style={styles.sampleText} allowFontScaling>
-                  {q}
-                </Text>
+          <View style={[styles.group, { backgroundColor: c.surface }]}>
+            {SAMPLE_QUESTIONS.map((q, idx) => (
+              <ScalePressable
+                key={q}
+                onPress={() => submitQuestion(q)}
+                style={[
+                  styles.sampleRow,
+                  idx < SAMPLE_QUESTIONS.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: c.separator,
+                  },
+                ]}
+              >
+                <Text style={[TYPE.callout, { color: c.blue }]}>{q}</Text>
               </ScalePressable>
             ))}
           </View>
 
           {result && (
-            <View style={styles.answerBlock}>
-              <Text style={styles.sectionLabel}>
-                {result.grounded ? 'From the official alert' : 'Not covered by official text'}
+            <View style={[styles.answerCard, { backgroundColor: c.surface }]}>
+              <Text style={[styles.eyebrow, { color: result.grounded ? c.green : c.orange }]}>
+                {result.grounded ? 'FROM THE OFFICIAL ALERT' : 'NOT IN OFFICIAL TEXT'}
               </Text>
-              <Text
-                style={[styles.answerText, { lineHeight: lineHeightFor(16, language) }]}
-                allowFontScaling
-              >
+              <Text style={[TYPE.body, { color: c.label, lineHeight: lineHeightFor(17, language) }]}>
                 {result.answer}
               </Text>
               {result.quote ? (
-                <Text style={styles.quote} allowFontScaling>
-                  Quote: "{result.quote}"
+                <Text style={[TYPE.footnote, { color: c.labelSecondary, fontStyle: 'italic' }]}>
+                  "{result.quote}"
                 </Text>
               ) : null}
-              {result.note ? <Text style={styles.note}>{result.note}</Text> : null}
+              {result.note ? (
+                <Text style={[TYPE.footnote, { color: c.orange }]}>{result.note}</Text>
+              ) : null}
 
-              <ScalePressable onPress={speakAnswer} style={styles.listenBtn}>
-                <Volume2 size={16} color={COLORS.ink} strokeWidth={2} />
-                <Text style={styles.listenText}>Read answer aloud</Text>
+              <ScalePressable onPress={speakAnswer} style={[styles.listenBtn, { backgroundColor: c.fill }]}>
+                <Volume2 size={16} color={c.label} strokeWidth={2.1} />
+                <Text style={[TYPE.subheadline, { fontWeight: '600', color: c.label }]}>
+                  {t.actions.listen}
+                </Text>
               </ScalePressable>
             </View>
           )}
@@ -156,87 +161,39 @@ export const AskVoiceSheet: React.FC<AskVoiceSheetProps> = ({
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.canvas },
+  root: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACE.xl,
     paddingVertical: SPACE.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
-    backgroundColor: COLORS.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: COLORS.ink },
-  closeBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  body: { padding: SPACE.xl, gap: SPACE.xl, paddingBottom: 40 },
-  helper: { fontSize: 14, lineHeight: 20, color: COLORS.inkSecondary },
+  doneBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
+  body: { padding: SPACE.xl, gap: SPACE.lg, paddingBottom: 40 },
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   input: {
     flex: 1,
     minHeight: 48,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: RADIUS.button,
     paddingHorizontal: 14,
-    fontSize: 15,
-    color: COLORS.ink,
+    fontSize: 16,
   },
-  sendBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: RADIUS.button,
-    backgroundColor: COLORS.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  chipSection: { gap: 2 },
-  sectionLabel: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: COLORS.inkMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginBottom: 6,
-  },
-  sampleRow: {
-    minHeight: 48,
-    justifyContent: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
-    paddingVertical: 10,
-  },
-  sampleText: { fontSize: 15, color: COLORS.official, fontWeight: '500' },
-  answerBlock: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.sheet,
-    padding: SPACE.xl,
-    borderWidth: 1,
-    borderColor: COLORS.divider,
-    gap: 10,
-  },
-  answerText: { fontSize: 16, fontWeight: '600', color: COLORS.ink },
-  quote: { fontSize: 13, color: COLORS.inkSecondary, fontStyle: 'italic' },
-  note: { fontSize: 12, color: COLORS.caution },
+  sendBtn: { width: 48, height: 48, borderRadius: RADIUS.button, alignItems: 'center', justifyContent: 'center' },
+  group: { borderRadius: RADIUS.group, overflow: 'hidden' },
+  sampleRow: { minHeight: 48, justifyContent: 'center', paddingHorizontal: SPACE.lg, paddingVertical: 12 },
+  answerCard: { borderRadius: RADIUS.group, padding: SPACE.lg, gap: 10 },
+  eyebrow: { fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   listenBtn: {
-    marginTop: 4,
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 14,
-    minHeight: 44,
-    borderRadius: RADIUS.button,
-    backgroundColor: COLORS.surfaceMuted,
+    minHeight: 40,
+    borderRadius: 11,
+    marginTop: 4,
   },
-  listenText: { fontSize: 14, fontWeight: '600', color: COLORS.ink },
 });

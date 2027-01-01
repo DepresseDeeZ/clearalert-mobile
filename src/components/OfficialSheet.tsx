@@ -1,8 +1,10 @@
 import React from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ShieldCheck, X } from 'lucide-react-native';
-import { COLORS, RADIUS, SPACE } from '../lib/theme';
+import { ShieldCheck } from 'lucide-react-native';
+import { Language } from '../lib/types';
+import { COPY } from '../lib/i18n';
+import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
 
 interface OfficialSheetProps {
@@ -14,6 +16,7 @@ interface OfficialSheetProps {
   summary: string;
   isTest: boolean;
   fetchedAt?: string;
+  language: Language;
 }
 
 export const OfficialSheet: React.FC<OfficialSheetProps> = ({
@@ -25,57 +28,57 @@ export const OfficialSheet: React.FC<OfficialSheetProps> = ({
   summary,
   isTest,
   fetchedAt,
+  language,
 }) => {
+  const c = usePalette();
+  const t = COPY[language];
+
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-        <View style={styles.header}>
+      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top', 'bottom']}>
+        <View style={[styles.header, { borderBottomColor: c.separator, backgroundColor: c.surface }]}>
           <View style={styles.titleRow}>
-            <ShieldCheck size={20} color={COLORS.official} strokeWidth={2} />
-            <Text style={styles.headerTitle} allowFontScaling>
-              Official alert text
-            </Text>
+            <ShieldCheck size={19} color={c.blue} strokeWidth={2.2} />
+            <Text style={[TYPE.headline, { color: c.label }]}>{t.actions.officialText}</Text>
           </View>
-          <ScalePressable onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close official alert">
-            <X size={20} color={COLORS.ink} strokeWidth={2} />
+          <ScalePressable onPress={onClose} style={styles.doneBtn}>
+            <Text style={[TYPE.headline, { color: c.blue }]}>{t.actions.done}</Text>
           </ScalePressable>
         </View>
 
         <ScrollView contentContainerStyle={styles.body}>
           <View style={styles.metaRow}>
-            <Text style={styles.source}>{source}</Text>
+            <Text style={[TYPE.footnote, { color: c.blue, fontWeight: '600' }]}>{source}</Text>
             {isTest && (
-              <View style={styles.testPill}>
-                <Text style={styles.testText}>TEST SIMULATION</Text>
+              <View style={[styles.pill, { backgroundColor: c.label }]}>
+                <Text style={[styles.pillText, { color: c.bg }]}>{t.status.testBadge}</Text>
               </View>
             )}
           </View>
 
-          <Text style={styles.alertTitle} allowFontScaling>
+          <Text style={[TYPE.title2, { color: c.label, lineHeight: lineHeightFor(22, language) }]}>
             {title}
           </Text>
 
-          <Text style={styles.sectionLabel}>Plain summary</Text>
-          <Text style={styles.summary} allowFontScaling>
-            {summary}
-          </Text>
+          <View style={[styles.group, { backgroundColor: c.surface }]}>
+            <Text style={[styles.sectionLabel, { color: c.labelSecondary }]}>Summary</Text>
+            <Text style={[TYPE.body, { color: c.label, lineHeight: lineHeightFor(17, language) }]}>
+              {summary}
+            </Text>
+          </View>
 
-          <View style={styles.divider} />
-
-          <Text style={styles.sectionLabel}>Official text (unchanged)</Text>
-          <Text style={styles.rawText} allowFontScaling>
-            {officialText}
-          </Text>
+          <View style={[styles.group, { backgroundColor: c.surface }]}>
+            <Text style={[styles.sectionLabel, { color: c.labelSecondary }]}>Original official text</Text>
+            <Text style={[TYPE.subheadline, { color: c.labelSecondary, lineHeight: 22 }]}>
+              {officialText}
+            </Text>
+          </View>
 
           {fetchedAt ? (
-            <Text style={styles.timestamp}>
-              Last checked {new Date(fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            <Text style={[TYPE.caption, { color: c.labelTertiary, fontVariant: ['tabular-nums'] }]}>
+              {new Date(fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </Text>
           ) : null}
-
-          <Text style={styles.note}>
-            ClearAlert never invents warnings or edits official text. You can always read the original words right here.
-          </Text>
         </ScrollView>
       </SafeAreaView>
     </Modal>
@@ -83,49 +86,21 @@ export const OfficialSheet: React.FC<OfficialSheetProps> = ({
 };
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.canvas },
+  root: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACE.xl,
     paddingVertical: SPACE.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.divider,
-    backgroundColor: COLORS.surface,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: COLORS.ink },
-  closeBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  body: { padding: SPACE.xl, gap: SPACE.md, paddingBottom: 40 },
+  doneBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
+  body: { padding: SPACE.xl, gap: SPACE.lg, paddingBottom: 40 },
   metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  source: { fontSize: 13, fontWeight: '600', color: COLORS.official },
-  testPill: {
-    backgroundColor: COLORS.ink,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.pill,
-  },
-  testText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF', letterSpacing: 0.4 },
-  alertTitle: { fontSize: 22, fontWeight: '800', color: COLORS.ink, lineHeight: 28 },
-  sectionLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.inkMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-    marginTop: 4,
-  },
-  summary: { fontSize: 16, lineHeight: 24, color: COLORS.ink },
-  divider: { height: 1, backgroundColor: COLORS.divider, marginVertical: SPACE.sm },
-  rawText: { fontSize: 15, lineHeight: 23, color: COLORS.inkSecondary },
-  timestamp: { fontSize: 12, color: COLORS.inkMuted, fontVariant: ['tabular-nums'], marginTop: 8 },
-  note: { fontSize: 13, lineHeight: 19, color: COLORS.inkMuted, marginTop: 12 },
+  pill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.pill },
+  pillText: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.4 },
+  group: { borderRadius: RADIUS.group, padding: SPACE.lg, gap: 8 },
+  sectionLabel: { fontSize: 11.5, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5 },
 });
