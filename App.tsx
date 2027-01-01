@@ -4,7 +4,7 @@ import { Platform, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Bell, BookOpen, Package, Settings, Users } from 'lucide-react-native';
+import { Bell, BookOpen, Package, Settings, User, Users } from 'lucide-react-native';
 import {
   AlertMode,
   CachedAlertSnapshot,
@@ -20,6 +20,7 @@ import {
   fetchLiveDwdAlerts,
   fetchLiveHazards,
   fetchShelters,
+  getApiBase,
   loadCachedAlerts,
   loadCachedHazards,
   loadCachedShelters,
@@ -30,6 +31,8 @@ import { AppearancePref, RADIUS, resolvePalette, SPACE, ThemeProvider } from './
 import { ScalePressable } from './src/components/ScalePressable';
 import { WelcomeScreen } from './src/components/WelcomeScreen';
 import { SettingsSheet } from './src/components/SettingsSheet';
+import { AuthSheet, MobileAuthUser } from './src/components/AuthSheet';
+import { TutorialSheet } from './src/components/TutorialSheet';
 import { NowScreen } from './src/components/NowScreen';
 import { PrepareScreen } from './src/components/PrepareScreen';
 import { GuidesScreen } from './src/components/GuidesScreen';
@@ -53,8 +56,14 @@ export default function App() {
   const [regionId, setRegionId] = useState<string>('us-la');
   const [customRegion, setCustomRegion] = useState<RegionPreset | null>(null);
   const [mode, setMode] = useState<AlertMode>('live');
-  const [familyCode] = useState('CA-4829');
+  const [familyCode, setFamilyCode] = useState('CA-4829');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<MobileAuthUser | null>(null);
+  const [syncStatus, setSyncStatus] = useState('Local device copy');
+  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialSeen, setTutorialSeen] = useState(false);
 
   const region = useMemo(
     () =>
@@ -169,6 +178,26 @@ export default function App() {
           // ignore
         }
       }
+      const [storedToken, storedTour] = await Promise.all([
+        AsyncStorage.getItem('@clearalert_auth_token').catch(() => null),
+        AsyncStorage.getItem('@clearalert_tutorial_seen_v1').catch(() => null),
+      ]);
+      if (storedTour === '1') setTutorialSeen(true);
+      if (storedToken) {
+        setAuthToken(storedToken);
+        fetch(`${getApiBase()}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${storedToken}` },
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            if (d?.user) {
+              setAuthUser(d.user);
+              if (d.user.familyCode) setFamilyCode(d.user.familyCode);
+              setSyncStatus('Synced with account');
+            }
+          })
+          .catch(() => setSyncStatus('Offline: using local copy'));
+      }
       if (cachedAlerts) setAlertSnapshot(cachedAlerts);
       if (cachedHaz) setHazards(cachedHaz);
       const cachedSh = await loadCachedShelters(initialRegion.lat, initialRegion.lon);
@@ -190,6 +219,27 @@ export default function App() {
       JSON.stringify({ language, regionId, customRegion, appearance, supplies, members, onboarded: !showWelcome })
     ).catch(() => {});
   }, [language, regionId, customRegion, appearance, supplies, members, showWelcome, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated || !authToken || !authUser) return;
+    const timer = setTimeout(() => {
+      fetch(`${getApiBase()}/api/account/sync`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ language, supplies }),
+      })
+        .then((r) => {
+          if (r.ok) {
+            setSyncStatus(`Synced ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+          }
+        })
+        .catch(() => setSyncStatus('Sync pending (offline)'));
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [hydrated, authToken, authUser, language, supplies]);
 
   const currentPlan = useMemo(
     () => getLocalizedPlan(mode, language, alertSnapshot.alerts[0] || null),
@@ -259,7 +309,10 @@ export default function App() {
           <WelcomeScreen
             language={language}
             onLanguageChange={setLanguage}
-            onContinue={() => setShowWelcome(false)}
+            onContinue={() => {
+              setShowWelcome(false);
+              if (!tutorialSeen) setTutorialOpen(true);
+            }}
           />
         </SafeAreaProvider>
       </ThemeProvider>
@@ -304,6 +357,14 @@ export default function App() {
                   );
                 })}
               </View>
+
+              <ScalePressable
+                onPress={() => setAuthOpen(true)}
+                style={[styles.settingsBtn, { backgroundColor: palette.surface }]}
+                accessibilityLabel="Open account"
+              >
+                <User size={18} color={authUser ? palette.green : palette.label} strokeWidth={2} />
+              </ScalePressable>
 
               <ScalePressable
                 onPress={() => setSettingsOpen(true)}
@@ -434,6 +495,38 @@ export default function App() {
             onRegionChange={handleRegionChange}
             onGpsRegionDetected={handleGpsRegion}
             onShowWelcome={() => setShowWelcome(true)}
+            onShowTutorial={() => setTutorialOpen(true)}
+            authUser={authUser}
+            onOpenAuth={() => setAuthOpen(true)}
+          />
+
+          <AuthSheet
+            visible={authOpen}
+            onClose={() => setAuthOpen(false)}
+            user={authUser}
+            syncStatus={syncStatus}
+            onAuthSuccess={(token, user) => {
+              AsyncStorage.setItem('@clearalert_auth_token', token).catch(() => {});
+              setAuthToken(token);
+              setAuthUser(user);
+              if (user.familyCode) setFamilyCode(user.familyCode);
+              setSyncStatus('Synced with account');
+            }}
+            onSignOut={() => {
+              AsyncStorage.removeItem('@clearalert_auth_token').catch(() => {});
+              setAuthToken(null);
+              setAuthUser(null);
+              setSyncStatus('Signed out (local copy)');
+            }}
+          />
+
+          <TutorialSheet
+            visible={tutorialOpen}
+            onClose={() => {
+              setTutorialOpen(false);
+              setTutorialSeen(true);
+              AsyncStorage.setItem('@clearalert_tutorial_seen_v1', '1').catch(() => {});
+            }}
           />
 
           <OfficialSheet

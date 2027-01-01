@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, Globe, LocateFixed, RotateCcw } from 'lucide-react-native';
+import { Check, Globe, HelpCircle, LocateFixed, RotateCcw, User } from 'lucide-react-native';
 import { Language } from '../lib/types';
 import { COPY } from '../lib/i18n';
 import { REGION_PRESETS, RegionPreset } from '../data/presets';
 import { detectGpsRegion } from '../lib/geo';
 import { AppearancePref, RADIUS, SPACE, TYPE, usePalette, useThemePref } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
+import type { MobileAuthUser } from './AuthSheet';
 
 interface SettingsSheetProps {
   visible: boolean;
@@ -19,6 +20,9 @@ interface SettingsSheetProps {
   onRegionChange: (id: string) => void;
   onGpsRegionDetected?: (region: RegionPreset) => void;
   onShowWelcome: () => void;
+  onShowTutorial?: () => void;
+  authUser?: MobileAuthUser | null;
+  onOpenAuth?: () => void;
 }
 
 export const SettingsSheet: React.FC<SettingsSheetProps> = ({
@@ -31,6 +35,9 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   onRegionChange,
   onGpsRegionDetected,
   onShowWelcome,
+  onShowTutorial,
+  authUser,
+  onOpenAuth,
 }) => {
   const c = usePalette();
   const { preference, setPreference } = useThemePref();
@@ -74,6 +81,31 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
         </View>
 
         <ScrollView contentContainerStyle={styles.body}>
+          <Text style={[styles.groupLabel, { color: c.labelSecondary }]}>Account</Text>
+          <View style={[styles.group, { backgroundColor: c.surface }]}>
+            <ScalePressable
+              onPress={() => {
+                onClose();
+                onOpenAuth?.();
+              }}
+              style={styles.row}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <User size={17} color={authUser ? c.green : c.blue} strokeWidth={2} />
+                <View>
+                  <Text style={[TYPE.body, { color: c.label, fontWeight: '600' }]}>
+                    {authUser ? authUser.displayName : 'Sign in or create account'}
+                  </Text>
+                  <Text style={[TYPE.caption, { color: c.labelSecondary }]}>
+                    {authUser
+                      ? `${authUser.email} · Room ${authUser.familyCode}`
+                      : 'Optional sync across web and mobile'}
+                  </Text>
+                </View>
+              </View>
+            </ScalePressable>
+          </View>
+
           <Text style={[styles.groupLabel, { color: c.labelSecondary }]}>{t.appearance}</Text>
           <View style={[styles.group, { backgroundColor: c.surface }]}>
             {appearances.map((a, idx) => (
@@ -174,6 +206,21 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
           </View>
 
           <View style={[styles.group, { backgroundColor: c.surface, marginTop: SPACE.md }]}>
+            <ScalePressable
+              onPress={() => {
+                onClose();
+                onShowTutorial?.();
+              }}
+              style={[
+                styles.row,
+                { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.separator },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <HelpCircle size={17} color={c.blue} strokeWidth={2} />
+                <Text style={[TYPE.body, { color: c.blue }]}>Quick animated tour</Text>
+              </View>
+            </ScalePressable>
             <ScalePressable
               onPress={() => {
                 onClose();
