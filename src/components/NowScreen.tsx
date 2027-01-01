@@ -80,10 +80,18 @@ export const NowScreen: React.FC<NowScreenProps> = ({
     ? c.orangeBg
     : c.greenBg;
 
+  const sourcePrefix = /national weather service|nws/i.test(alertSnapshot.source)
+    ? 'NWS OFFICIAL'
+    : /dwd/i.test(alertSnapshot.source)
+    ? 'DWD OFFICIAL'
+    : /gdacs|usgs/i.test(alertSnapshot.source)
+    ? 'GLOBAL ALERT'
+    : t.status.livePrefix;
+
   const riskLabel = !isLive
     ? t.status.testBadge
     : liveAlert
-    ? `${t.status.livePrefix}: ${liveAlert.eventEn}`
+    ? `${sourcePrefix}: ${liveAlert.eventEn}`
     : t.status.allClear;
 
   const officialTitle = isLive ? liveAlert?.headlineEn || t.city : sim!.title;
@@ -175,7 +183,14 @@ export const NowScreen: React.FC<NowScreenProps> = ({
           </View>
 
           <Text
-            style={[TYPE.title1, { color: c.label, lineHeight: lineHeightFor(28, language) }]}
+            style={[
+              plan.headline.length > 48 ? TYPE.title2 : TYPE.title1,
+              {
+                color: c.label,
+                lineHeight: lineHeightFor(plan.headline.length > 48 ? 22 : 28, language),
+              },
+            ]}
+            numberOfLines={4}
             allowFontScaling
           >
             {plan.headline}

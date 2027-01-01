@@ -190,54 +190,101 @@ export function getLocalizedPlan(
       };
     }
 
-    const isWind = /wind/i.test(liveAlert.eventEn);
-    const isIce = /icy|glatte|slip/i.test(liveAlert.eventEn);
+    const evText = `${liveAlert.eventEn} ${liveAlert.headlineEn}`;
+    const isThunderOrTornado = /thunderstorm|tornado|squall/i.test(evText);
+    const isFlood = /flood|flash flood|tsunami|surge/i.test(evText);
+    const isFire = /fire|smoke|red flag/i.test(evText);
+    const isQuake = /earthquake|quake|seismic/i.test(evText);
+    const isHeat = /heat|excessive/i.test(evText);
+    const isWind = /wind|gale|storm/i.test(evText);
+    const isIce = /icy|glatte|slip|snow|blizzard|freeze/i.test(evText);
+    const shortHeadline = liveAlert.headlineEn.length > 78
+      ? liveAlert.eventEn
+      : liveAlert.headlineEn;
     if (lang === 'hi') {
       return {
-        headline: isWind
+        headline: isThunderOrTornado
+          ? 'तेज़ तूफ़ान की चेतावनी: मज़बूत इमारत के अंदर रहें।'
+          : isFlood
+          ? 'बाढ़ की चेतावनी: निचले रास्तों और बेसमेंट से दूर रहें।'
+          : isFire
+          ? 'आग/धुएँ की चेतावनी: खिड़कियाँ बंद रखें और निकलने का रास्ता देखें।'
+          : isQuake
+          ? 'भूकंप की चेतावनी: सुरक्षित खुले या मज़बूत स्थान पर रहें।'
+          : isWind
           ? 'तेज़ हवाओं की चेतावनी: बाहर रखी हल्की चीज़ें अंदर रखें।'
           : isIce
           ? 'फिसलन की चेतावनी: सड़क पर धीरे चलें और बुज़ुर्गों का ध्यान रखें।'
-          : liveAlert.headlineEn,
-        summary: 'जर्मनी के सरकारी DWD स्रोत से सीधी सूचना।',
-        spoken: isWind
-          ? 'पडरबॉर्न में तेज़ हवाओं की सरकारी चेतावनी है। बाहर रखी हल्की चीज़ें बाँध दें या अंदर रखें।'
-          : 'पडरबॉर्न में फिसलन की चेतावनी है। संभलकर चलें और बुज़ुर्गों को अकेले बाहर न भेजें।',
+          : shortHeadline,
+        summary: 'सरकारी मौसम व आपदा स्रोत से सीधी सूचना।',
+        spoken: `${liveAlert.eventEn} की सरकारी चेतावनी है। ${liveAlert.instructionEn || 'स्थानीय आपातकालीन निर्देशों का पालन करें।'}`,
         steps: [
-          { id: 'l1', title: isWind ? 'बालकनी की ढीली चीज़ें सुरक्षित करें' : 'ग्रिप वाले जूते पहनें', detail: isWind ? 'गमले, कुर्सियाँ और कवर अंदर रखें।' : 'बर्फ़ वाली सड़क पर दादी को अकेले न जाने दें।', priority: 'now', forWho: 'पूरा परिवार' },
+          { id: 'l1', title: isThunderOrTornado ? 'खिड़कियों से दूर अंदर रहें' : isFlood ? 'ऊँची जगह पर रहें' : isWind ? 'बाहर की ढीली चीज़ें सुरक्षित करें' : 'सरकारी निर्देश मानें', detail: liveAlert.instructionEn || 'स्थानीय आपातकालीन संदेश देखें।', priority: 'now', forWho: 'पूरा परिवार' },
           { id: 'l2', title: 'फ़ोन और पावर बैंक चार्ज रखें', detail: 'मौसम बिगड़ने पर बिजली जा सकती है।', priority: 'soon', forWho: 'सभी' },
-          { id: 'l3', title: 'परिवार की हालचाल लें', detail: 'पुष्टि करें कि सभी सदस्य सुरक्षित घर के अंदर हैं।', priority: 'prepare', forWho: 'दादी (74)' },
+          { id: 'l3', title: 'परिवार की हालचाल लें', detail: 'पुष्टि करें कि सभी सदस्य सुरक्षित घर के अंदर हैं।', priority: 'prepare', forWho: 'परिवार' },
         ],
       };
     }
     if (lang === 'de') {
       return {
-        headline: isWind
+        headline: isThunderOrTornado
+          ? 'Unwetterwarnung: drinnen bleiben und Fenster meiden.'
+          : isFlood
+          ? 'Hochwasserwarnung: Keller und tiefe Strassen meiden.'
+          : isWind
           ? 'Windboen gemeldet: lose Gegenstande jetzt sichern.'
           : isIce
           ? 'Glattewarnung: langsam gehen und Altere begleiten.'
-          : liveAlert.headlineDe,
+          : liveAlert.headlineDe.length > 78 ? liveAlert.eventDe : liveAlert.headlineDe,
         summary: liveAlert.descriptionDe || liveAlert.headlineDe,
-        spoken: `Amtliche DWD-Warnung fur Paderborn. ${liveAlert.instructionDe || liveAlert.headlineDe}`,
+        spoken: `Amtliche Warnung. ${liveAlert.instructionDe || liveAlert.eventDe}`,
         steps: [
-          { id: 'l1', title: isWind ? 'Balkon und Garten sichern' : 'Rutschfeste Schuhe tragen', detail: liveAlert.instructionDe || 'Amtliche Hinweise beachten.', priority: 'now', forWho: 'Haushalt' },
+          { id: 'l1', title: isThunderOrTornado ? 'Weg von Fenstern bleiben' : isFlood ? 'Tiefe Bereiche meiden' : isWind ? 'Balkon und Garten sichern' : 'Amtliche Hinweise beachten', detail: liveAlert.instructionDe || 'Amtliche Hinweise beachten.', priority: 'now', forWho: 'Haushalt' },
           { id: 'l2', title: 'Handy und Powerbank laden', detail: 'Fur kurzfristige Storungen griffbereit halten.', priority: 'soon', forWho: 'Alle' },
-          { id: 'l3', title: 'Kurz bei Oma melden', detail: isIce ? 'Bei Glatte nicht allein hinausgehen.' : 'Prüfen, ob alle Fenster zu sind.', priority: 'prepare', forWho: 'Oma (74)' },
+          { id: 'l3', title: 'Kurz bei der Familie melden', detail: 'Prufen, ob alle sicher im Gebaude sind.', priority: 'prepare', forWho: 'Familie' },
         ],
       };
     }
     return {
-      headline: isWind
-        ? 'Wind gusts active in Paderborn. Bring loose items inside.'
+      headline: isThunderOrTornado
+        ? `${liveAlert.eventEn}. Shelter indoors away from windows.`
+        : isFlood
+        ? `${liveAlert.eventEn}. Avoid low roads and basements.`
+        : isFire
+        ? `${liveAlert.eventEn}. Close windows and prepare to leave if ordered.`
+        : isQuake
+        ? `${liveAlert.eventEn}. Check for damage and expect aftershocks.`
+        : isHeat
+        ? `${liveAlert.eventEn}. Stay cool and drink water regularly.`
+        : isWind
+        ? `${liveAlert.eventEn}. Bring loose outdoor items inside.`
         : isIce
-        ? 'Icy roads warning in Paderborn. Take extra care outside.'
-        : liveAlert.headlineEn,
+        ? 'Icy roads warning. Take extra care outside.'
+        : shortHeadline,
       summary: liveAlert.descriptionEn || liveAlert.headlineEn,
-      spoken: `Live DWD warning for Paderborn. ${liveAlert.instructionEn || liveAlert.headlineEn}`,
+      spoken: `Official alert: ${liveAlert.eventEn}. ${liveAlert.instructionEn || 'Follow local emergency instructions.'}`,
       steps: [
-        { id: 'l1', title: isWind ? 'Secure balcony and yard items' : 'Wear shoes with good grip', detail: liveAlert.instructionEn || 'Follow local safety instructions.', priority: 'now', forWho: 'Everyone' },
-        { id: 'l2', title: 'Keep your phone charged', detail: 'Top up your power bank in case power blinks.', priority: 'soon', forWho: 'Household' },
-        { id: 'l3', title: 'Check in on older family', detail: isIce ? 'Help Grandmother avoid icy sidewalks.' : 'Close windows and leash the dog outside.', priority: 'prepare', forWho: 'Grandmother (74)' },
+        {
+          id: 'l1',
+          title: isThunderOrTornado
+            ? 'Move away from windows'
+            : isFlood
+            ? 'Do not enter flood water'
+            : isFire
+            ? 'Keep bags by the exit'
+            : isQuake
+            ? 'Check gas and water lines'
+            : isWind
+            ? 'Secure balcony and yard items'
+            : isIce
+            ? 'Wear shoes with good grip'
+            : 'Follow official safety guidance',
+          detail: liveAlert.instructionEn || liveAlert.descriptionEn.slice(0, 140) || 'Follow local safety instructions.',
+          priority: 'now',
+          forWho: 'Everyone',
+        },
+        { id: 'l2', title: 'Keep your phone charged', detail: 'Top up your power bank in case power drops.', priority: 'soon', forWho: 'Household' },
+        { id: 'l3', title: 'Check in with family', detail: isIce ? 'Help older family avoid icy sidewalks.' : 'Confirm everyone is safely indoors.', priority: 'prepare', forWho: 'Family' },
       ],
     };
   }
