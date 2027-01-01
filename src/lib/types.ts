@@ -1,6 +1,6 @@
 export type Language = 'en' | 'hi' | 'de';
 
-export type TabId = 'now' | 'prepare' | 'family';
+export type TabId = 'now' | 'prepare' | 'guides' | 'family';
 
 export type AlertMode = 'live' | 'flood-test' | 'tsunami-test' | 'heat-test';
 
@@ -73,8 +73,15 @@ export interface LiveHazardData {
     precipitationMm: number;
     windKmh: number;
     gustsKmh: number;
+    weatherCode?: number;
     heatIndexC: number;
+    dailyRainMm?: number;
+    dailyMaxTempC?: number;
   } | null;
+  forecast?: {
+    hourly: { time: string; tempC: number | null; rainPct: number; windKmh: number; code: number }[];
+    daily: { date: string; maxC: number | null; minC: number | null; rainMm: number; rainPct: number; code: number }[];
+  };
   hydrology: {
     antecedentPrecipIndexMm: number;
     riverDischargeM3s: number;

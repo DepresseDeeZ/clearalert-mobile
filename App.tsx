@@ -4,7 +4,7 @@ import { Platform, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { BlurView } from 'expo-blur';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Bell, Package, Settings, Users } from 'lucide-react-native';
+import { Bell, BookOpen, Package, Settings, Users } from 'lucide-react-native';
 import {
   AlertMode,
   CachedAlertSnapshot,
@@ -32,6 +32,7 @@ import { WelcomeScreen } from './src/components/WelcomeScreen';
 import { SettingsSheet } from './src/components/SettingsSheet';
 import { NowScreen } from './src/components/NowScreen';
 import { PrepareScreen } from './src/components/PrepareScreen';
+import { GuidesScreen } from './src/components/GuidesScreen';
 import { FamilyScreen } from './src/components/FamilyScreen';
 import { OfficialSheet } from './src/components/OfficialSheet';
 import { AskVoiceSheet } from './src/components/AskVoiceSheet';
@@ -234,6 +235,11 @@ export default function App() {
       icon: (a) => <Package size={20} color={a ? palette.blue : palette.labelTertiary} strokeWidth={a ? 2.3 : 1.9} />,
     },
     {
+      id: 'guides',
+      label: 'Guides',
+      icon: (a) => <BookOpen size={20} color={a ? palette.blue : palette.labelTertiary} strokeWidth={a ? 2.3 : 1.9} />,
+    },
+    {
       id: 'family',
       label: t.tabs.family,
       icon: (a) => <Users size={20} color={a ? palette.blue : palette.labelTertiary} strokeWidth={a ? 2.3 : 1.9} />,
@@ -338,6 +344,7 @@ export default function App() {
                 onOpenOfflineCard={() => setOfflineCardOpen(true)}
               />
             )}
+            {tab === 'guides' && <GuidesScreen language={language} />}
             {tab === 'family' && (
               <FamilyScreen
                 members={members}
@@ -466,6 +473,7 @@ export default function App() {
             onRefresh={() => refreshAll(region)}
             loading={refreshing}
             language={language}
+            regionName={region.shortName}
           />
 
           <OfflineCardSheet

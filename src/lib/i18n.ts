@@ -80,7 +80,7 @@ export const COPY: Record<Language, CopySet> = {
     actions: {
       officialText: 'Official text',
       openMap: 'Safe map',
-      sensors: 'Sensors',
+      sensors: 'Weather',
       whatToDo: 'What to do next',
       call112: 'Call 112',
       askVoice: 'Ask question',
@@ -92,9 +92,9 @@ export const COPY: Record<Language, CopySet> = {
       done: 'Done',
     },
     welcome: {
-      eyebrow: 'PADERBORN, GERMANY',
+      eyebrow: 'GLOBAL · US · DE',
       title: 'Official warnings, explained clearly in your language.',
-      subtitle: 'ClearAlert reads live German weather warnings and turns them into calm, practical steps for the people in your home.',
+      subtitle: 'ClearAlert reads live official alerts worldwide (US NWS, Germany DWD, UN/EC GDACS) and turns them into calm steps for your home.',
       pickLanguage: 'Choose your language',
       homePeople: 'Who lives at home',
       point1: 'Never invents warnings or predicts disasters.',
