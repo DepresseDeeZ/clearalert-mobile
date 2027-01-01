@@ -692,25 +692,46 @@ app.post('/api/translate-alert', async (req, res) => {
   }
 
   try {
-    const prompt = `You are writing calm, clear emergency directions for ClearAlert.
+    const startedAt = Date.now();
+    const issuedAt = body.issuedAt || body.alert?.issuedAt || '';
+    const issuedLabel = issuedAt
+      ? new Date(issuedAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
+      : '';
+    const sourceAttribution = issuedLabel
+      ? `Based on ${source} issued at ${issuedLabel}`
+      : `Based on ${source}`;
+
+    const prompt = `You are writing calm, grounded emergency directions for ClearAlert.
 Rules:
 - Never predict disasters or invent warnings.
-- Use only the official alert text below.
+- Use ONLY the official alert text below. Every step must trace directly to the alert text and household profile.
 - Write in plain short sentences in ${langLabel}. Do not use em dashes.
-- Tailor the steps to the people at home: ${JSON.stringify(household)}.
+- Group recommendations into priority values: "now" (Do Now), "soon" (Do Soon), and "prepare" (Prepare).
+- Give member-specific guidance when relevant (elderly, limited mobility, wheelchair, medical conditions, children, pets, living alone).
+- For each step, include "why" (one plain sentence explaining why this step fits the official alert and household) and "quote" (a short verbatim phrase from the official text).
 
 Official source: ${source}
 Test simulation: ${isTest ? 'YES' : 'NO'}
 Title: ${title}
 Official text: ${alertText}
+Household profile: ${JSON.stringify(household)}
 
 Return JSON only:
 {
-  "headline": "short clear sentence",
+  "headline": "short calm sentence",
   "summary": "1 or 2 calm sentences",
   "spokenScript": "short spoken announcement",
   "steps": [
-    { "id": "s1", "title": "3 to 6 words", "detail": "one plain instruction", "priority": "now", "forWho": "who this applies to" }
+    {
+      "id": "s1",
+      "title": "3 to 6 words",
+      "detail": "one plain instruction",
+      "priority": "now",
+      "forWho": "who this applies to",
+      "why": "one sentence linking this step to the official text and household",
+      "quote": "short phrase from official text",
+      "suppliesToGrab": ["item 1", "item 2"]
+    }
   ]
 }`;
 
@@ -720,9 +741,33 @@ Return JSON only:
       generation_config: FAST_GEN_CONFIG,
       response_format: { type: 'text', mime_type: 'application/json' },
     });
+    const latencyMs = Date.now() - startedAt;
     const parsed = safeJsonParse(response.output_text);
     if (!parsed?.steps) return res.status(502).json({ error: 'Server received an invalid response format.' });
-    res.json({ configured: true, mode: 'live-gemini', model: TEXT_MODEL, result: parsed });
+    res.json({
+      configured: true,
+      mode: 'live-gemini',
+      model: TEXT_MODEL,
+      latencyMs,
+      grounded: true,
+      sourceAttribution,
+      result: {
+        headline: parsed.headline,
+        plainSummary: parsed.plainSummary || parsed.summary || '',
+        summary: parsed.summary || parsed.plainSummary || '',
+        spokenScript: parsed.spokenScript || parsed.headline || '',
+        steps: parsed.steps.map((st, idx) => ({
+          id: st.id || `g-${idx + 1}`,
+          title: st.title || 'Follow official guidance',
+          detail: st.detail || '',
+          priority: ['now', 'soon', 'prepare'].includes(st.priority) ? st.priority : 'now',
+          forWho: st.forWho || 'Household',
+          why: st.why || `Grounded in ${source}.`,
+          quote: st.quote || '',
+          suppliesToGrab: Array.isArray(st.suppliesToGrab) ? st.suppliesToGrab : [],
+        })),
+      },
+    });
   } catch (err) {
     res.status(502).json({ error: 'Could not translate alert right now.', detail: String(err) });
   }
@@ -731,7 +776,7 @@ Return JSON only:
 // Grounded Q&A strictly from official alert text + approved household notes.
 // Accepts either typed `question` or base64 audio (`audioBase64`, `audioMimeType`) for voice questions.
 app.post('/api/ask-alert', async (req, res) => {
-  const { question, audioBase64, audioMimeType, officialText, title, household, language } = req.body || {};
+  const { question, audioBase64, audioMimeType, officialText, title, household, language, source } = req.body || {};
   if (!officialText) return res.status(400).json({ error: 'Missing officialText.' });
   if (!question && !audioBase64) return res.status(400).json({ error: 'Provide a question or audio clip.' });
 
@@ -741,7 +786,7 @@ app.post('/api/ask-alert', async (req, res) => {
       ? 'सरकारी चेतावनी में इसकी जानकारी नहीं है। स्थानीय आपातकालीन निर्देशों का पालन करें।'
       : language === 'de'
       ? 'Dazu steht nichts in der amtlichen Warnung. Bitte folgen Sie den lokalen Notfallhinweisen.'
-      : "I don't know from the official alert. Follow local emergency instructions.";
+      : "I cannot answer that from the official alert. Follow local emergency instructions.";
 
   if (!ai) {
     return res.json({
@@ -749,11 +794,14 @@ app.post('/api/ask-alert', async (req, res) => {
       transcript: question || '',
       answer: fallbackUnknown,
       grounded: false,
+      refused: true,
+      latencyMs: 0,
       note: 'Set GEMINI_API_KEY in server/.env to enable live grounded voice answers.',
     });
   }
 
   try {
+    const startedAt = Date.now();
     let userQuestion = String(question || '').trim();
     if (!userQuestion && audioBase64) {
       const cleanAudio = String(audioBase64).replace(/^data:[^;]+;base64,/, '');
@@ -771,16 +819,17 @@ app.post('/api/ask-alert', async (req, res) => {
     const prompt = `Answer the user's question about an active emergency warning.
 Strict grounding rules:
 - Use ONLY the official alert text and household profile below.
-- If the official text does not answer the question (for example exact street water depth, future time, or unverified claims), reply exactly with: "${fallbackUnknown}"
+- If the official text does not answer the question (for example exact water depth on a named street, future predictions, weather next week, structural engineering certainty, or unrelated trivia), set "grounded": false and reply with: "${fallbackUnknown}"
 - Write in plain short sentences in ${langLabel}. Do not use em dashes. Never predict disasters.
 
+Official source: ${source || 'Official warning'}
 Official alert title: ${title || 'Official warning'}
 Official alert text: ${officialText}
 Household: ${JSON.stringify(household || [])}
 Question: ${userQuestion}
 
 Return JSON only:
-{ "answer": "...", "grounded": true, "quote": "short phrase from the official text or empty string" }`;
+{ "answer": "...", "grounded": true, "quote": "short exact phrase from the official text or empty string", "reason": "brief explanation of why grounded or refused" }`;
 
     const response = await ai.interactions.create({
       model: TEXT_MODEL,
@@ -788,19 +837,125 @@ Return JSON only:
       generation_config: FAST_GEN_CONFIG,
       response_format: { type: 'text', mime_type: 'application/json' },
     });
+    const latencyMs = Date.now() - startedAt;
     const parsed = safeJsonParse(response.output_text);
     if (!parsed) return res.status(502).json({ error: 'Could not read grounded answer.' });
+    const grounded = Boolean(parsed.grounded);
     res.json({
       configured: true,
       model: TEXT_MODEL,
+      latencyMs,
       transcript: userQuestion,
       answer: parsed.answer || fallbackUnknown,
-      grounded: Boolean(parsed.grounded),
-      quote: parsed.quote || '',
+      grounded,
+      refused: !grounded,
+      quote: grounded ? parsed.quote || '' : '',
+      reason: parsed.reason || '',
     });
   } catch (err) {
     res.status(502).json({ error: 'Voice question failed.', detail: String(err) });
   }
+});
+
+// Multimodal hazard scene photo analysis strictly bounded by the current official alert
+app.post('/api/analyze-hazard-photo', async (req, res) => {
+  const { imageBase64, mimeType, officialText, title, source, language } = req.body || {};
+  if (!imageBase64) return res.status(400).json({ error: 'Please upload a photo first.' });
+
+  if (!ai) {
+    return res.status(503).json({
+      configured: false,
+      error: 'Scene analysis requires GEMINI_API_KEY on the server.',
+    });
+  }
+
+  const langLabel = language === 'hi' ? 'Hindi (Devanagari script)' : language === 'de' ? 'German' : 'English';
+  const defaultDisclaimer =
+    language === 'hi'
+      ? 'यह केवल फ़ोटो पर आधारित प्रारंभिक सहायता है। यह सरकारी आपातकालीन मूल्यांकन या इंजीनियरिंग जाँच का विकल्प नहीं है।'
+      : language === 'de'
+      ? 'Dies ist nur eine vorläufige Foto-Einschätzung und ersetzt keine amtliche Einsatzleitung oder statische Prüfung.'
+      : 'Preliminary visual guidance only. This does not replace official emergency responders or structural inspection.';
+
+  try {
+    const startedAt = Date.now();
+    const cleanB64 = String(imageBase64).replace(/^data:[^;]+;base64,/, '');
+    const response = await ai.interactions.create({
+      model: TEXT_MODEL,
+      generation_config: FAST_GEN_CONFIG,
+      input: [
+        { type: 'image', mime_type: mimeType || 'image/jpeg', data: cleanB64 },
+        {
+          type: 'text',
+          text: `You are analyzing a user-submitted photo during an active alert.
+Official source: ${source || 'Official warning'}
+Alert title: ${title || 'Active alert'}
+Official alert text: ${officialText || 'None provided'}
+
+Strict safety rules:
+- Describe only clearly visible objects and conditions in the photo.
+- Never claim a structure, road, or water depth is guaranteed safe.
+- Align recommendations strictly with the official alert context.
+- Write in plain short sentences in ${langLabel}. Do not use em dashes.
+
+Return JSON only:
+{
+  "summary": "1 or 2 calm sentences describing what is visible in context of the alert",
+  "riskLevel": "low" | "moderate" | "elevated" | "unclear",
+  "observed": ["short observation 1", "short observation 2"],
+  "recommendedActions": ["safe next step 1", "safe next step 2"],
+  "safetyDisclaimer": "${defaultDisclaimer}"
+}`,
+        },
+      ],
+      response_format: { type: 'text', mime_type: 'application/json' },
+    });
+    const latencyMs = Date.now() - startedAt;
+    const parsed = safeJsonParse(response.output_text);
+    if (!parsed) return res.status(502).json({ error: 'Could not read hazard photo analysis.' });
+    res.json({
+      configured: true,
+      mode: 'live-gemini',
+      model: TEXT_MODEL,
+      latencyMs,
+      grounded: true,
+      result: {
+        summary: parsed.summary || '',
+        riskLevel: ['low', 'moderate', 'elevated', 'unclear'].includes(parsed.riskLevel)
+          ? parsed.riskLevel
+          : 'unclear',
+        observed: Array.isArray(parsed.observed) ? parsed.observed.slice(0, 5) : [],
+        recommendedActions: Array.isArray(parsed.recommendedActions) ? parsed.recommendedActions.slice(0, 4) : [],
+        safetyDisclaimer: parsed.safetyDisclaimer || defaultDisclaimer,
+      },
+    });
+  } catch (err) {
+    res.status(502).json({ error: 'Hazard photo analysis failed.', detail: String(err) });
+  }
+});
+
+// Local Raspberry Pi audio alert relay contract (honest preview — does not claim live connected hardware)
+app.get('/api/pi-relay-status', (req, res) => {
+  const city = String(req.query.city || 'Paderborn');
+  const lang = String(req.query.lang || 'en');
+  const severity = String(req.query.severity || 'warning');
+  res.json({
+    status: 'ready-to-pair',
+    hardwareConnected: false,
+    endpointExample: 'http://clearalert-pi.local:8765/play',
+    transport: 'LAN HTTP POST (local offline-capable)',
+    note: 'Preview payload formatted for a Raspberry Pi speaker relay running on your local Wi-Fi.',
+    samplePayload: {
+      schema: 'clearalert.pi-relay.v1',
+      city,
+      language: lang,
+      severity,
+      audioFormat: 'audio/wav',
+      ttsModel: TTS_MODEL,
+      fallbackChime: true,
+      repeatEverySeconds: severity === 'warning' ? 120 : 0,
+    },
+  });
 });
 
 // Honest supply photo check (no fake results when key is missing)

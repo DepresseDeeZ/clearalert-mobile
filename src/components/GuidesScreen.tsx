@@ -181,7 +181,16 @@ export const GuidesScreen: React.FC<GuidesScreenProps> = ({ language }) => {
           </Text>
         ))}
 
-        <Text style={[styles.subHead, { color: c.red, marginTop: 6 }]}>Avoid</Text>
+        <Text style={[styles.subHead, { color: c.label, marginTop: 8 }]}>
+          Kit priorities ({merged.kit.length})
+        </Text>
+        {merged.kit.map((k, i) => (
+          <Text key={i} style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 20 }]}>
+            • {k}
+          </Text>
+        ))}
+
+        <Text style={[styles.subHead, { color: c.red, marginTop: 8 }]}>Avoid</Text>
         {merged.avoid.map((a, i) => (
           <Text key={i} style={[TYPE.footnote, { color: c.labelSecondary, lineHeight: 19 }]}>
             • {a}
@@ -220,7 +229,7 @@ export const GuidesScreen: React.FC<GuidesScreenProps> = ({ language }) => {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  scroll: { paddingHorizontal: SPACE.lg, paddingTop: SPACE.sm, paddingBottom: 120, gap: SPACE.md },
+  scroll: { paddingHorizontal: SPACE.lg, paddingTop: SPACE.md, paddingBottom: 156, gap: SPACE.lg },
   chipRow: { gap: 8, paddingVertical: 2 },
   presetChip: {
     flexDirection: 'row',

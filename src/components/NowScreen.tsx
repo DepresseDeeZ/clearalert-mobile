@@ -19,7 +19,9 @@ import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { prefetchGeminiVoice, speakWithGemini, stopAllVoice } from '../lib/voice';
 import { ScalePressable } from './ScalePressable';
 import { ActionCountdown } from './ActionCountdown';
+import { ChevronRight } from 'lucide-react-native';
 import { AnimatedStatusDot } from './ui/AnimatedStatusDot';
+import { AnimatedWeatherIcon, weatherLabel } from './ui/AnimatedWeatherIcon';
 
 interface NowScreenProps {
   language: Language;
@@ -237,32 +239,31 @@ export const NowScreen: React.FC<NowScreenProps> = ({
           </View>
         </View>
 
-        {/* Compact Live Conditions Strip (Open-Meteo + GloFAS) */}
+        {/* Apple Weather-style Live Conditions Widget */}
         {hazards?.weather && (
           <ScalePressable
             onPress={onOpenSensors}
-            style={[styles.weatherStrip, { backgroundColor: c.surface }]}
+            style={[styles.weatherStrip, { backgroundColor: c.surface, gap: 12, paddingHorizontal: 16 }]}
           >
-            <View style={styles.weatherCell}>
-              <Text style={[styles.weatherVal, { color: c.label }]}>
-                {hazards.weather.temperatureC.toFixed(1)}°C
+            <AnimatedWeatherIcon
+              code={hazards.weather.weatherCode ?? 0}
+              size={38}
+              isDark={c.mode === 'dark'}
+            />
+            <View style={{ flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+                <Text style={[styles.weatherVal, { color: c.label, fontSize: 20 }]}>
+                  {Math.round(hazards.weather.temperatureC)}°C
+                </Text>
+                <Text style={[styles.weatherLbl, { color: c.labelSecondary, fontSize: 13.5 }]}>
+                  {weatherLabel(hazards.weather.weatherCode ?? 0)}
+                </Text>
+              </View>
+              <Text style={[styles.weatherLbl, { color: c.labelTertiary, marginTop: 1 }]}>
+                Gusts {Math.round(hazards.weather.gustsKmh)} km/h · River {hazards.hydrology.riverDischargeM3s.toFixed(2)} m³/s
               </Text>
-              <Text style={[styles.weatherLbl, { color: c.labelSecondary }]}>Temp</Text>
             </View>
-            <View style={[styles.vDiv, { backgroundColor: c.separator }]} />
-            <View style={styles.weatherCell}>
-              <Text style={[styles.weatherVal, { color: c.label }]}>
-                {Math.round(hazards.weather.gustsKmh)} km/h
-              </Text>
-              <Text style={[styles.weatherLbl, { color: c.labelSecondary }]}>Gusts</Text>
-            </View>
-            <View style={[styles.vDiv, { backgroundColor: c.separator }]} />
-            <View style={styles.weatherCell}>
-              <Text style={[styles.weatherVal, { color: c.label }]}>
-                {hazards.hydrology.riverDischargeM3s.toFixed(2)}
-              </Text>
-              <Text style={[styles.weatherLbl, { color: c.labelSecondary }]}>River m3/s</Text>
-            </View>
+            <ChevronRight size={18} color={c.labelTertiary} strokeWidth={2} />
           </ScalePressable>
         )}
 
