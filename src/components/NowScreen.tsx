@@ -16,7 +16,7 @@ import { AlertMode, CachedAlertSnapshot, Language, LiveDwdAlert, LiveHazardData 
 import { COPY } from '../lib/i18n';
 import { getLocalizedPlan, PADERBORN, RegionPreset, TEST_SIMULATIONS } from '../data/presets';
 import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
-import { speakWithGemini, stopAllVoice } from '../lib/voice';
+import { prefetchGeminiVoice, speakWithGemini, stopAllVoice } from '../lib/voice';
 import { ScalePressable } from './ScalePressable';
 import { ActionCountdown } from './ActionCountdown';
 import { AnimatedStatusDot } from './ui/AnimatedStatusDot';
@@ -61,6 +61,10 @@ export const NowScreen: React.FC<NowScreenProps> = ({
   const isLive = mode === 'live';
   const sim = !isLive ? TEST_SIMULATIONS[mode] : null;
   const plan = useMemo(() => getLocalizedPlan(mode, language, liveAlert), [mode, language, liveAlert]);
+
+  useEffect(() => {
+    prefetchGeminiVoice(plan.spoken, language);
+  }, [plan.spoken, language]);
 
   useEffect(() => () => { stopAllVoice(); }, []);
 

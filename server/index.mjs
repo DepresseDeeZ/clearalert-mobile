@@ -424,8 +424,11 @@ app.get('/api/news', async (req, res) => {
   const rssUrl = `https://news.google.com/rss/search?q=${q}&hl=en-US&gl=US&ceid=US:en`;
   try {
     const resp = await fetch(rssUrl, {
-      headers: { 'User-Agent': 'ClearAlertGlobal/2.0' },
-      signal: AbortSignal.timeout(5500),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; ClearAlert/2.0)',
+        Accept: 'application/rss+xml, application/xml, text/xml',
+      },
+      signal: AbortSignal.timeout(8000),
     });
     if (!resp.ok) return res.status(502).json({ error: 'News feed unavailable', articles: [] });
     const xml = await resp.text();
@@ -835,11 +838,26 @@ app.post('/api/audit-stock-photo', async (req, res) => {
   }
 });
 
+const TTS_CACHE = new Map();
+
 app.post('/api/tts', async (req, res) => {
   const { text, language } = req.body || {};
   if (!text) return res.status(400).json({ error: 'Missing text.' });
   if (!ai) {
     return res.json({ mode: 'device-speech', message: 'Using device voice.' });
+  }
+
+  const key = `${language || 'en'}:${String(text).trim()}`;
+  const hit = TTS_CACHE.get(key);
+  if (hit) {
+    return res.json({
+      mode: 'live-tts',
+      cached: true,
+      model: hit.model,
+      mimeType: hit.mimeType,
+      audioBase64: hit.audioBase64,
+      language,
+    });
   }
 
   try {
@@ -849,10 +867,21 @@ app.post('/api/tts', async (req, res) => {
       response_modalities: ['audio'],
     });
     if (response.output_audio?.data) {
+      const mimeType = response.output_audio.mime_type || 'audio/wav';
+      if (TTS_CACHE.size > 40) {
+        const oldest = TTS_CACHE.keys().next().value;
+        if (oldest) TTS_CACHE.delete(oldest);
+      }
+      TTS_CACHE.set(key, {
+        mimeType,
+        audioBase64: response.output_audio.data,
+        model: TTS_MODEL,
+      });
       return res.json({
         mode: 'live-tts',
+        cached: false,
         model: TTS_MODEL,
-        mimeType: response.output_audio.mime_type || 'audio/wav',
+        mimeType,
         audioBase64: response.output_audio.data,
         language,
       });

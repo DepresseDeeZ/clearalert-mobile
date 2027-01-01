@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import * as Location from 'expo-location';
@@ -9,6 +9,7 @@ import {
   Building2,
   CornerUpLeft,
   CornerUpRight,
+  ExternalLink,
   Flame,
   LocateFixed,
   Navigation,
@@ -73,6 +74,19 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
   const watchSubRef = useRef<Location.LocationSubscription | null>(null);
 
   const activeShelter = selected || shelters[0] || null;
+
+  // Keep selected shelter synced whenever the user switches regions/cities
+  useEffect(() => {
+    setSelected(shelters[0] || null);
+    setRouteInfo(null);
+    setNavigating(false);
+  }, [shelters]);
+
+  const openInGoogleMaps = (target: Shelter | null) => {
+    if (!target) return;
+    const url = `https://www.google.com/maps/dir/?api=1&origin=${userPos.lat},${userPos.lon}&destination=${target.lat},${target.lon}&travelmode=walking`;
+    Linking.openURL(url).catch(() => {});
+  };
 
   // Request live GPS location when map opens; fall back cleanly to Paderborn if denied
   useEffect(() => {
@@ -227,7 +241,7 @@ L.circleMarker([${userPos.lat}, ${userPos.lon}], {
 }).addTo(map);
 L.circleMarker([${userPos.lat}, ${userPos.lon}], {
   radius: 8.5, color: '#FFFFFF', weight: 3, fillColor: '#007AFF', fillOpacity: 1
-}).addTo(map).bindPopup('${userPos.live ? 'Your live GPS location' : 'Paderborn center'}');
+}).addTo(map).bindPopup('${userPos.live ? 'Your live GPS location' : 'Selected area center'}');
 const pins = ${pinsJson};
 pins.forEach(p => {
   const fill = p.selected ? '${routeColor}' : (p.type === 'hospital' ? '#007AFF' : p.type === 'fire_station' ? '#FF9500' : '#34C759');
@@ -287,7 +301,7 @@ pins.forEach(p => {
             >
               <LocateFixed size={13} color={userPos.live ? c.blue : c.labelSecondary} strokeWidth={2.2} />
               <Text style={[styles.sourceText, { color: c.label }]} numberOfLines={1}>
-                {userPos.live ? 'Live GPS' : 'Paderborn'} | {routeInfo?.source || source}
+                {userPos.live ? 'Live GPS' : 'Selected area'} | {routeInfo?.source || source}
               </Text>
             </View>
 
@@ -394,6 +408,14 @@ pins.forEach(p => {
                 </View>
 
                 <View style={styles.etaBtns}>
+                  <ScalePressable
+                    onPress={() => openInGoogleMaps(activeShelter)}
+                    style={[styles.changeBtn, { backgroundColor: c.fill, flexDirection: 'row', alignItems: 'center', gap: 4 }]}
+                    accessibilityLabel="Open in Google Maps"
+                  >
+                    <ExternalLink size={12} color={c.label} strokeWidth={2.2} />
+                    <Text style={[styles.changeText, { color: c.label }]}>Maps</Text>
+                  </ScalePressable>
                   <ScalePressable
                     onPress={() => setShowList(true)}
                     style={[styles.changeBtn, { backgroundColor: c.fill }]}
