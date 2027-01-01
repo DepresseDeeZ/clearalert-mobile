@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -9,6 +9,7 @@ import { PADERBORN } from '../data/presets';
 import { getApiBase } from '../lib/api';
 import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
+import { RouteStepInfo, TurnByTurnRouteCard } from './ui/TurnByTurnRouteCard';
 
 interface InAppMapSheetProps {
   visible: boolean;
@@ -28,13 +29,19 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
   const c = usePalette();
   const t = COPY[language];
   const [selected, setSelected] = useState<Shelter | null>(shelters[0] || null);
-  const [routeInfo, setRouteInfo] = useState<{ distanceKm: number; durationMin: number } | null>(null);
+  const [routeInfo, setRouteInfo] = useState<{
+    distanceKm: number;
+    durationMin: number;
+    source: string;
+    encodedPolyline?: string | null;
+    steps?: RouteStepInfo[];
+  } | null>(null);
 
   const activeShelter = selected || shelters[0] || null;
 
   const selectShelter = async (s: Shelter) => {
     setSelected(s);
-    setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk });
+    setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Loading route...' });
     try {
       const resp = await fetch(`${getApiBase()}/api/route`, {
         method: 'POST',
@@ -49,12 +56,24 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
       });
       if (resp.ok) {
         const data = await resp.json();
-        setRouteInfo({ distanceKm: data.distanceKm, durationMin: data.durationMin });
+        setRouteInfo({
+          distanceKm: data.distanceKm,
+          durationMin: data.durationMin,
+          source: data.source || 'Google Routes API',
+          encodedPolyline: data.encodedPolyline || null,
+          steps: Array.isArray(data.steps) ? data.steps : [],
+        });
       }
     } catch {
-      // keep estimate
+      setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Estimated walk' });
     }
   };
+
+  useEffect(() => {
+    if (visible && activeShelter && !routeInfo?.encodedPolyline) {
+      selectShelter(activeShelter);
+    }
+  }, [visible]);
 
   const mapHtml = useMemo(() => {
     const destLat = activeShelter?.lat ?? PADERBORN.lat;
@@ -99,28 +118,22 @@ map.fitBounds(line.getBounds().pad(0.45));
           </ScalePressable>
         </View>
 
-        <View style={[styles.mapFrame, { borderBottomColor: c.separator }]}>
-          {Platform.OS === 'web'
-            ? React.createElement('iframe', {
-                srcDoc: mapHtml,
-                title: 'Safe places map',
-                style: { width: '100%', height: '100%', border: 0 },
-              })
-            : <WebView source={{ html: mapHtml }} style={{ flex: 1 }} />}
-        </View>
-
-        {activeShelter && (
-          <View style={[styles.routeStrip, { backgroundColor: c.blueBg }]}>
-            <Text style={[TYPE.headline, { fontSize: 15, color: c.blue }]} numberOfLines={1}>
-              {activeShelter.name}
-            </Text>
-            <Text style={[TYPE.footnote, { color: c.labelSecondary, fontVariant: ['tabular-nums'] }]}>
-              {(routeInfo?.distanceKm ?? activeShelter.distanceKm).toFixed(1)} km, {routeInfo?.durationMin ?? activeShelter.etaMinWalk} min walk
-            </Text>
-          </View>
-        )}
-
         <ScrollView contentContainerStyle={styles.list}>
+          {activeShelter && (
+            <View style={{ marginBottom: SPACE.md }}>
+              <TurnByTurnRouteCard
+                destinationName={activeShelter.name}
+                distanceKm={routeInfo?.distanceKm ?? activeShelter.distanceKm}
+                durationMin={routeInfo?.durationMin ?? activeShelter.etaMinWalk}
+                encodedPolyline={routeInfo?.encodedPolyline}
+                steps={routeInfo?.steps}
+                sourceLabel={routeInfo?.source || source}
+                onEnd={onClose}
+                endLabel={t.actions.done}
+              />
+            </View>
+          )}
+
           <View style={[styles.group, { backgroundColor: c.surface }]}>
             {shelters.map((s, idx) => {
               const isSelected = activeShelter?.id === s.id;

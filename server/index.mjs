@@ -380,7 +380,8 @@ app.post('/api/route', async (req, res) => {
         headers: {
           'Content-Type': 'application/json',
           'X-Goog-Api-Key': MAPS_KEY,
-          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
+          'X-Goog-FieldMask':
+            'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction',
         },
         body: JSON.stringify({
           origin: { location: { latLng: { latitude: originLat, longitude: originLon } } },
@@ -393,11 +394,17 @@ app.post('/api/route', async (req, res) => {
         const data = await resp.json();
         const r = data.routes?.[0];
         if (r) {
+          const steps = (r.legs?.[0]?.steps || []).slice(0, 6).map((st) => ({
+            distanceMeters: st.distanceMeters || 0,
+            maneuver: st.navigationInstruction?.maneuver || 'STRAIGHT',
+            instructions: st.navigationInstruction?.instructions || '',
+          }));
           return res.json({
             source: 'Google Routes API',
             distanceKm: Number(((r.distanceMeters || 0) / 1000).toFixed(2)),
             durationMin: Math.max(1, Math.round(parseInt(String(r.duration || '60s'), 10) / 60)),
             encodedPolyline: r.polyline?.encodedPolyline || null,
+            steps,
           });
         }
       }
@@ -413,6 +420,26 @@ app.post('/api/route', async (req, res) => {
     durationMin: Math.max(1, Math.round(dist * (mode === 'DRIVE' ? 2.5 : 12))),
     encodedPolyline: null,
   });
+});
+
+app.get('/api/global-events', async (_req, res) => {
+  try {
+    const resp = await fetch('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=6', {
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!resp.ok) return res.status(502).json({ error: 'NASA EONET unavailable', events: [] });
+    const data = await resp.json();
+    const events = (data.events || []).map((e) => ({
+      id: e.id,
+      title: e.title,
+      category: e.categories?.[0]?.title || 'Event',
+      date: e.geometry?.[0]?.date || null,
+      link: e.link || 'https://eonet.gsfc.nasa.gov/',
+    }));
+    res.json({ source: 'NASA EONET v3', events });
+  } catch (err) {
+    res.status(502).json({ error: 'Could not reach NASA EONET', detail: String(err), events: [] });
+  }
 });
 
 app.post('/api/translate-alert', async (req, res) => {
