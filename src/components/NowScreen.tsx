@@ -19,6 +19,7 @@ import { getLocalizedPlan, PADERBORN, TEST_SIMULATIONS } from '../data/presets';
 import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
 import { ActionCountdown } from './ActionCountdown';
+import { AnimatedStatusDot } from './ui/AnimatedStatusDot';
 
 interface NowScreenProps {
   language: Language;
@@ -170,11 +171,7 @@ export const NowScreen: React.FC<NowScreenProps> = ({
         {/* Hero Status Surface */}
         <View style={[styles.hero, { backgroundColor: c.surface }]}>
           <View style={[styles.statusPill, { backgroundColor: riskBg }]}>
-            {!isLive || liveAlert ? (
-              <AlertTriangle size={14} color={riskColor} strokeWidth={2.3} />
-            ) : (
-              <ShieldCheck size={14} color={riskColor} strokeWidth={2.3} />
-            )}
+            <AnimatedStatusDot color={riskColor} size={7} active={!isLive || Boolean(liveAlert)} />
             <Text style={[styles.riskLabel, { color: riskColor }]} allowFontScaling>
               {riskLabel}
             </Text>

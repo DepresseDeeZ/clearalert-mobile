@@ -6,6 +6,7 @@ import { Language, LiveHazardData } from '../lib/types';
 import { COPY } from '../lib/i18n';
 import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
+import { AnimatedSparkline } from './ui/AnimatedSparkline';
 
 interface AdvancedSensorsSheetProps {
   visible: boolean;
@@ -54,6 +55,19 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
         </View>
 
         <ScrollView contentContainerStyle={styles.body}>
+          {data?.hydrology?.dischargeForecast7d && data.hydrology.dischargeForecast7d.length >= 2 && (
+            <View style={[styles.infoBox, { backgroundColor: c.surface }]}>
+              <Text style={[styles.label, { color: c.labelSecondary }]}>
+                7-day river discharge (m3/s, GloFAS)
+              </Text>
+              <AnimatedSparkline
+                values={data.hydrology.dischargeForecast7d}
+                color={c.blue}
+                height={76}
+              />
+            </View>
+          )}
+
           <View style={[styles.group, { backgroundColor: c.surface }]}>
             {rows.map((r, idx) => (
               <View

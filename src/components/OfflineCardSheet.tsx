@@ -7,6 +7,7 @@ import { COPY } from '../lib/i18n';
 import { PADERBORN } from '../data/presets';
 import { lineHeightFor, RADIUS, SPACE, TYPE } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
+import { SlideToCall } from './ui/SlideToCall';
 
 interface OfflineCardSheetProps {
   visible: boolean;
@@ -66,7 +67,11 @@ export const OfflineCardSheet: React.FC<OfflineCardSheetProps> = ({
           ))}
 
           <View style={styles.divider} />
-          {PADERBORN.emergencyNumbers.map((em) => (
+          <SlideToCall
+            label="Slide to call 112"
+            onComplete={() => Linking.openURL('tel:112')}
+          />
+          {PADERBORN.emergencyNumbers.slice(1).map((em) => (
             <ScalePressable
               key={em.number}
               onPress={() => Linking.openURL(`tel:${em.number}`)}
