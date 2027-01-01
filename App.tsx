@@ -1,78 +1,134 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Activity, Bell, MapPin, Package, ShieldAlert, Users } from 'lucide-react-native';
+import { Bell, Package, Users } from 'lucide-react-native';
 import {
   AlertMode,
+  CachedAlertSnapshot,
   CheckInStatus,
   HouseholdMember,
   Language,
-  LiveDwdAlert,
   LiveHazardData,
   Shelter,
   SupplyItem,
   TabId,
 } from './src/lib/types';
-import { THEME } from './src/lib/theme';
-import { fetchLiveDwdAlerts, fetchLiveHazards, fetchShelters } from './src/lib/api';
-import { FALLBACK_SHELTERS, INITIAL_MEMBERS, INITIAL_SUPPLIES } from './src/data/presets';
+import {
+  fetchLiveDwdAlerts,
+  fetchLiveHazards,
+  fetchShelters,
+  loadCachedAlerts,
+  loadCachedHazards,
+  loadCachedShelters,
+} from './src/lib/api';
+import { FALLBACK_SHELTERS, getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES } from './src/data/presets';
+import { COLORS, RADIUS, SPACE } from './src/lib/theme';
 import { ScalePressable } from './src/components/ScalePressable';
-import { AlertScreen } from './src/components/AlertScreen';
-import { MapScreen } from './src/components/MapScreen';
-import { SuppliesScreen } from './src/components/SuppliesScreen';
-import { MonitorScreen } from './src/components/MonitorScreen';
+import { NowScreen } from './src/components/NowScreen';
+import { PrepareScreen } from './src/components/PrepareScreen';
 import { FamilyScreen } from './src/components/FamilyScreen';
+import { OfficialSheet } from './src/components/OfficialSheet';
+import { AskVoiceSheet } from './src/components/AskVoiceSheet';
+import { InAppMapSheet } from './src/components/InAppMapSheet';
+import { AdvancedSensorsSheet } from './src/components/AdvancedSensorsSheet';
+import { OfflineCardSheet } from './src/components/OfflineCardSheet';
 
-const STORAGE_KEY = '@clearalert_mobile_v1';
+const STATE_KEY = '@clearalert_state_v2';
 
 export default function App() {
-  const [tab, setTab] = useState<TabId>('alert');
+  const [tab, setTab] = useState<TabId>('now');
   const [language, setLanguage] = useState<Language>('en');
   const [mode, setMode] = useState<AlertMode>('live');
+  const [familyCode] = useState('PB-4829');
 
-  const [liveAlerts, setLiveAlerts] = useState<LiveDwdAlert[]>([]);
-  const [liveSource, setLiveSource] = useState('DWD Official (BrightSky)');
+  const [alertSnapshot, setAlertSnapshot] = useState<CachedAlertSnapshot>({
+    source: 'DWD (BrightSky API)',
+    location: 'Stadt Paderborn',
+    fetchedAt: '',
+    alerts: [],
+  });
+  const [offline, setOffline] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
   const [hazards, setHazards] = useState<LiveHazardData | null>(null);
   const [shelters, setShelters] = useState<Shelter[]>(FALLBACK_SHELTERS);
+  const [shelterSource, setShelterSource] = useState('Verified Paderborn directory');
 
   const [supplies, setSupplies] = useState<SupplyItem[]>(INITIAL_SUPPLIES);
   const [members, setMembers] = useState<HouseholdMember[]>(INITIAL_MEMBERS);
 
-  // Restore saved state from AsyncStorage
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw);
-        if (parsed.language) setLanguage(parsed.language);
-        if (parsed.supplies) setSupplies(parsed.supplies);
-        if (parsed.members) setMembers(parsed.members);
-      })
-      .catch(() => {});
-  }, []);
+  // Sheet states (all stay inside the app)
+  const [officialOpen, setOfficialOpen] = useState<{
+    visible: boolean;
+    summary: string;
+    rawText: string;
+    title: string;
+    source: string;
+    isTest: boolean;
+  }>({ visible: false, summary: '', rawText: '', title: '', source: '', isTest: false });
+  const [mapOpen, setMapOpen] = useState(false);
+  const [sensorsOpen, setSensorsOpen] = useState(false);
+  const [offlineCardOpen, setOfflineCardOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState<{ visible: boolean; title: string; rawText: string }>({
+    visible: false,
+    title: '',
+    rawText: '',
+  });
 
-  // Persist user data
-  useEffect(() => {
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ language, supplies, members })).catch(() => {});
-  }, [language, supplies, members]);
-
+  // Paint cached data immediately, then refresh in background
   const refreshAll = useCallback(async () => {
-    const [dwd, haz, sh] = await Promise.all([
+    setRefreshing(true);
+    const [dwdRes, hazRes, shRes] = await Promise.all([
       fetchLiveDwdAlerts(),
       fetchLiveHazards(),
       fetchShelters(),
     ]);
-    setLiveAlerts(dwd.alerts);
-    setLiveSource(dwd.source);
-    setHazards(haz);
-    setShelters(sh);
+    setAlertSnapshot(dwdRes.snapshot);
+    setOffline(dwdRes.offline);
+    if (hazRes.data) setHazards(hazRes.data);
+    setShelters(shRes.shelters);
+    setShelterSource(shRes.source);
+    setRefreshing(false);
   }, []);
 
   useEffect(() => {
-    refreshAll();
+    (async () => {
+      const [savedRaw, cachedAlerts, cachedHaz, cachedSh] = await Promise.all([
+        AsyncStorage.getItem(STATE_KEY).catch(() => null),
+        loadCachedAlerts(),
+        loadCachedHazards(),
+        loadCachedShelters(),
+      ]);
+      if (savedRaw) {
+        try {
+          const parsed = JSON.parse(savedRaw);
+          if (parsed.language) setLanguage(parsed.language);
+          if (parsed.supplies) setSupplies(parsed.supplies);
+          if (parsed.members) setMembers(parsed.members);
+        } catch {
+          // ignore malformed saved state
+        }
+      }
+      if (cachedAlerts) setAlertSnapshot(cachedAlerts);
+      if (cachedHaz) setHazards(cachedHaz);
+      if (cachedSh) {
+        setShelters(cachedSh.shelters);
+        setShelterSource(cachedSh.source);
+      }
+      refreshAll();
+    })();
   }, [refreshAll]);
+
+  useEffect(() => {
+    AsyncStorage.setItem(STATE_KEY, JSON.stringify({ language, supplies, members })).catch(() => {});
+  }, [language, supplies, members]);
+
+  const currentPlan = useMemo(
+    () => getLocalizedPlan(mode, language, alertSnapshot.alerts[0] || null),
+    [mode, language, alertSnapshot.alerts]
+  );
 
   const handleUpdateQty = (id: string, delta: number) => {
     setSupplies((prev) =>
@@ -81,15 +137,15 @@ export default function App() {
   };
 
   const handleSetStatus = (id: string, status: CheckInStatus) => {
-    setMembers((prev) => prev.map((m) => (m.id === id ? { ...m, status } : m)));
+    setMembers((prev) =>
+      prev.map((m) => (m.id === id ? { ...m, status, updatedAt: new Date().toISOString() } : m))
+    );
   };
 
   const tabs: { id: TabId; label: string; icon: (active: boolean) => React.ReactNode }[] = [
-    { id: 'alert', label: 'Alert', icon: (a) => <Bell size={20} color={a ? THEME.ink : THEME.inkMuted} strokeWidth={a ? 2.4 : 1.8} /> },
-    { id: 'map', label: 'Map', icon: (a) => <MapPin size={20} color={a ? THEME.ink : THEME.inkMuted} strokeWidth={a ? 2.4 : 1.8} /> },
-    { id: 'supplies', label: 'Supplies', icon: (a) => <Package size={20} color={a ? THEME.ink : THEME.inkMuted} strokeWidth={a ? 2.4 : 1.8} /> },
-    { id: 'monitor', label: 'Monitor', icon: (a) => <Activity size={20} color={a ? THEME.ink : THEME.inkMuted} strokeWidth={a ? 2.4 : 1.8} /> },
-    { id: 'family', label: 'Family', icon: (a) => <Users size={20} color={a ? THEME.ink : THEME.inkMuted} strokeWidth={a ? 2.4 : 1.8} /> },
+    { id: 'now', label: 'Now', icon: (a) => <Bell size={20} color={a ? COLORS.ink : COLORS.inkMuted} strokeWidth={a ? 2.25 : 1.9} /> },
+    { id: 'prepare', label: 'Prepare', icon: (a) => <Package size={20} color={a ? COLORS.ink : COLORS.inkMuted} strokeWidth={a ? 2.25 : 1.9} /> },
+    { id: 'family', label: 'Family', icon: (a) => <Users size={20} color={a ? COLORS.ink : COLORS.inkMuted} strokeWidth={a ? 2.25 : 1.9} /> },
   ];
 
   return (
@@ -97,19 +153,14 @@ export default function App() {
       <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
 
-        {/* Editorial Top Header */}
+        {/* Calm minimal header */}
         <View style={styles.header}>
-          <View style={styles.brand}>
-            <View style={styles.logoBox}>
-              <ShieldAlert size={18} color="#FFFFFF" />
-            </View>
-            <View>
-              <Text style={styles.brandTitle}>ClearAlert</Text>
-              <Text style={styles.brandSub}>Paderborn, DE &bull; {liveAlerts.length} live alert{liveAlerts.length === 1 ? '' : 's'}</Text>
-            </View>
+          <View>
+            <Text style={styles.brand}>ClearAlert</Text>
+            <Text style={styles.city}>Paderborn</Text>
           </View>
 
-          <View style={styles.langPill}>
+          <View style={styles.langSwitch}>
             {(['en', 'hi', 'de'] as Language[]).map((l) => {
               const active = language === l;
               return (
@@ -127,94 +178,152 @@ export default function App() {
           </View>
         </View>
 
-        {/* Active Screen */}
         <View style={styles.body}>
-          {tab === 'alert' && (
-            <AlertScreen
+          {tab === 'now' && (
+            <NowScreen
               language={language}
               mode={mode}
               onModeChange={setMode}
-              liveAlerts={liveAlerts}
-              liveSource={liveSource}
-              onOpenMap={() => setTab('map')}
+              alertSnapshot={alertSnapshot}
+              offline={offline}
+              refreshing={refreshing}
+              onRefresh={refreshAll}
+              onOpenOfficial={(summary, rawText, title, source, isTest) =>
+                setOfficialOpen({ visible: true, summary, rawText, title, source, isTest })
+              }
+              onOpenMap={() => setMapOpen(true)}
+              onOpenAsk={(title, rawText) => setAskOpen({ visible: true, title, rawText })}
+              onOpenSensors={() => setSensorsOpen(true)}
             />
           )}
-          {tab === 'map' && <MapScreen shelters={shelters} />}
-          {tab === 'supplies' && (
-            <SuppliesScreen supplies={supplies} onUpdateQty={handleUpdateQty} />
+          {tab === 'prepare' && (
+            <PrepareScreen
+              supplies={supplies}
+              householdCount={members.length}
+              language={language}
+              onUpdateQty={handleUpdateQty}
+              onOpenOfflineCard={() => setOfflineCardOpen(true)}
+            />
           )}
-          {tab === 'monitor' && <MonitorScreen data={hazards} onRefresh={refreshAll} />}
-          {tab === 'family' && <FamilyScreen members={members} onSetStatus={handleSetStatus} />}
+          {tab === 'family' && (
+            <FamilyScreen
+              members={members}
+              familyCode={familyCode}
+              onSetStatus={handleSetStatus}
+            />
+          )}
         </View>
 
-        {/* Bottom Native Tab Bar */}
+        {/* Clean 3-tab bar */}
         <View style={styles.tabBar}>
           {tabs.map((t) => {
             const active = tab === t.id;
             return (
-              <ScalePressable key={t.id} onPress={() => setTab(t.id)} style={styles.tabItem}>
+              <ScalePressable
+                key={t.id}
+                onPress={() => setTab(t.id)}
+                style={styles.tabItem}
+                haptic={false}
+              >
                 {t.icon(active)}
                 <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{t.label}</Text>
               </ScalePressable>
             );
           })}
         </View>
+
+        <OfficialSheet
+          visible={officialOpen.visible}
+          onClose={() => setOfficialOpen((s) => ({ ...s, visible: false }))}
+          summary={officialOpen.summary}
+          officialText={officialOpen.rawText}
+          title={officialOpen.title}
+          source={officialOpen.source}
+          isTest={officialOpen.isTest}
+          fetchedAt={alertSnapshot.fetchedAt}
+        />
+
+        <InAppMapSheet
+          visible={mapOpen}
+          onClose={() => setMapOpen(false)}
+          shelters={shelters}
+          source={shelterSource}
+        />
+
+        <AskVoiceSheet
+          visible={askOpen.visible}
+          onClose={() => setAskOpen((s) => ({ ...s, visible: false }))}
+          title={askOpen.title}
+          officialText={askOpen.rawText}
+          household={members}
+          language={language}
+        />
+
+        <AdvancedSensorsSheet
+          visible={sensorsOpen}
+          onClose={() => setSensorsOpen(false)}
+          data={hazards}
+          onRefresh={refreshAll}
+          loading={refreshing}
+        />
+
+        <OfflineCardSheet
+          visible={offlineCardOpen}
+          onClose={() => setOfflineCardOpen(false)}
+          headline={currentPlan.headline}
+          steps={currentPlan.steps}
+          members={members}
+          savedAt={alertSnapshot.fetchedAt}
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: THEME.bg },
+  root: { flex: 1, backgroundColor: COLORS.canvas },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: THEME.border,
-    backgroundColor: THEME.bg,
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACE.xl,
+    paddingVertical: SPACE.md,
+    backgroundColor: COLORS.canvas,
   },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
-    backgroundColor: THEME.ink,
+  brand: { fontSize: 18, fontWeight: '800', color: COLORS.ink, letterSpacing: -0.4 },
+  city: { fontSize: 12.5, fontWeight: '500', color: COLORS.inkMuted, marginTop: 1 },
+  langSwitch: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: RADIUS.pill,
+    padding: 3,
+  },
+  langBtn: {
+    minWidth: 36,
+    minHeight: 30,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 8,
   },
-  brandTitle: { fontSize: 16, fontWeight: '800', color: THEME.ink, letterSpacing: -0.3 },
-  brandSub: { fontSize: 11, color: THEME.inkMuted, fontWeight: '500' },
-  langPill: {
-    flexDirection: 'row',
-    backgroundColor: THEME.surface,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    borderRadius: THEME.radiusPill,
-    padding: 2,
-  },
-  langBtn: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: THEME.radiusPill },
-  langBtnActive: { backgroundColor: THEME.ink },
-  langText: { fontSize: 11, fontWeight: '700', color: THEME.inkSecondary },
-  langTextActive: { color: '#FFFFFF' },
+  langBtnActive: { backgroundColor: COLORS.surface },
+  langText: { fontSize: 11.5, fontWeight: '700', color: COLORS.inkMuted },
+  langTextActive: { color: COLORS.ink },
   body: { flex: 1 },
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: THEME.border,
-    backgroundColor: THEME.surface,
+    borderTopColor: COLORS.divider,
+    backgroundColor: COLORS.surface,
     paddingVertical: 8,
-    paddingHorizontal: 6,
   },
   tabItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
-    paddingVertical: 4,
+    minHeight: 48,
   },
-  tabLabel: { fontSize: 10.5, fontWeight: '600', color: THEME.inkMuted },
-  tabLabelActive: { color: THEME.ink, fontWeight: '800' },
+  tabLabel: { fontSize: 11.5, fontWeight: '600', color: COLORS.inkMuted },
+  tabLabelActive: { color: COLORS.ink, fontWeight: '700' },
 });

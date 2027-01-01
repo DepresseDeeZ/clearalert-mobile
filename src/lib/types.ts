@@ -1,6 +1,6 @@
 export type Language = 'en' | 'hi' | 'de';
 
-export type TabId = 'alert' | 'map' | 'supplies' | 'monitor' | 'family';
+export type TabId = 'now' | 'prepare' | 'family';
 
 export type AlertMode = 'live' | 'flood-test' | 'tsunami-test' | 'heat-test';
 
@@ -13,6 +13,7 @@ export interface HouseholdMember {
   age: number;
   note: string;
   status: CheckInStatus;
+  updatedAt: string;
 }
 
 export interface LiveDwdAlert {
@@ -73,7 +74,7 @@ export interface LiveHazardData {
     windKmh: number;
     gustsKmh: number;
     heatIndexC: number;
-  };
+  } | null;
   hydrology: {
     antecedentPrecipIndexMm: number;
     riverDischargeM3s: number;
@@ -103,4 +104,11 @@ export interface LiveHazardData {
     };
     disclaimer: string;
   };
+}
+
+export interface CachedAlertSnapshot {
+  source: string;
+  location: string;
+  fetchedAt: string;
+  alerts: LiveDwdAlert[];
 }

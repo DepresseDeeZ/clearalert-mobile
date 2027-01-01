@@ -9,10 +9,13 @@ const TEXT_MODEL = 'gemini-helium';
 const TTS_MODEL = 'gemini-3.8-flash-tts';
 
 app.use(cors());
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '12mb' }));
 
-const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 10);
-const ai = hasGeminiKey ? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY.trim() }) : null;
+const GEMINI_KEY = (process.env.GEMINI_API_KEY || '').trim();
+const MAPS_KEY = (process.env.GOOGLE_MAPS_API_KEY || '').trim();
+const hasGeminiKey = GEMINI_KEY.length > 10;
+const hasMapsKey = MAPS_KEY.length > 10;
+const ai = hasGeminiKey ? new GoogleGenAI({ apiKey: GEMINI_KEY }) : null;
 
 const PADERBORN_SHELTERS = [
   {
@@ -22,7 +25,25 @@ const PADERBORN_SHELTERS = [
     lat: 51.7204,
     lon: 8.7545,
     address: 'Am Busdorf 2, 33098 Paderborn',
-    note: '24/7 Emergency department & elevated facility',
+    note: '24/7 emergency department on elevated ground',
+  },
+  {
+    id: 'pb-3',
+    name: 'Schutzenhof Paderborn',
+    type: 'shelter',
+    lat: 51.7248,
+    lon: 8.7618,
+    address: 'Schutzenplatz 1, 33102 Paderborn',
+    note: 'Large municipal gathering hall',
+  },
+  {
+    id: 'pb-4',
+    name: 'Bruderkrankenhaus St. Josef',
+    type: 'hospital',
+    lat: 51.7186,
+    lon: 8.7676,
+    address: 'Husener Str. 46, 33098 Paderborn',
+    note: 'Emergency medical center with backup power',
   },
   {
     id: 'pb-2',
@@ -31,25 +52,7 @@ const PADERBORN_SHELTERS = [
     lat: 51.7145,
     lon: 8.742,
     address: 'Breslauer Str. 36, 33098 Paderborn',
-    note: 'Civil defense & emergency dispatch hub',
-  },
-  {
-    id: 'pb-3',
-    name: 'Schützenhof Paderborn',
-    type: 'shelter',
-    lat: 51.7248,
-    lon: 8.7618,
-    address: 'Schützenplatz 1, 33102 Paderborn',
-    note: 'Municipal high-capacity gathering hall',
-  },
-  {
-    id: 'pb-4',
-    name: 'Brüderkrankenhaus St. Josef',
-    type: 'hospital',
-    lat: 51.7186,
-    lon: 8.7676,
-    address: 'Husener Str. 46, 33098 Paderborn',
-    note: 'Emergency medical center with backup power',
+    note: 'Rescue and civil defense coordination hub',
   },
 ];
 
@@ -64,7 +67,6 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// NOAA Heat Index (Rothfusz multiple-regression approximation)
 function computeHeatIndexC(tempC, rh) {
   const T = (tempC * 9) / 5 + 32;
   if (T < 80) return Number(tempC.toFixed(1));
@@ -82,7 +84,6 @@ function computeHeatIndexC(tempC, rh) {
   return Number((((HI_F - 32) * 5) / 9).toFixed(1));
 }
 
-// Antecedent Precipitation Index: API_d = k * API_{d-1} + P_d (k = 0.85 decay)
 function computeAntecedentPrecipIndex(dailyPrecipArr, decay = 0.85) {
   let api = 0;
   for (const p of dailyPrecipArr) {
@@ -107,31 +108,30 @@ app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
     geminiConfigured: hasGeminiKey,
+    googleMapsConfigured: hasMapsKey,
     textModel: TEXT_MODEL,
     ttsModel: TTS_MODEL,
-    officialSource: 'DWD / BrightSky + Open-Meteo Flood (GloFAS)',
     timestamp: new Date().toISOString(),
   });
 });
 
-// REAL LIVE GERMANY OFFICIAL ALERTS (DWD via BrightSky)
 app.get('/api/official-alerts', async (req, res) => {
   const lat = Number(req.query.lat ?? 51.7189);
   const lon = Number(req.query.lon ?? 8.7575);
 
   try {
     const resp = await fetch(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`, {
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(5500),
     });
     if (!resp.ok) {
-      return res.json({ source: 'DWD (BrightSky unavailable)', location: 'Paderborn', alerts: [] });
+      return res.status(502).json({ error: 'DWD BrightSky returned non-OK status', alerts: [] });
     }
     const data = await resp.json();
     const alerts = (data.alerts || []).map((a) => ({
       id: String(a.id || a.alert_id),
-      eventEn: a.event_en || a.event_de || 'Official Weather Alert',
+      eventEn: a.event_en || a.event_de || 'Official weather warning',
       eventDe: a.event_de || a.event_en || 'Amtliche Warnung',
-      headlineEn: a.headline_en || a.headline_de || 'Official DWD Warning',
+      headlineEn: a.headline_en || a.headline_de || 'Official DWD warning',
       headlineDe: a.headline_de || a.headline_en || 'Amtliche Warnung',
       descriptionEn: a.description_en || a.description_de || '',
       descriptionDe: a.description_de || a.description_en || '',
@@ -145,61 +145,49 @@ app.get('/api/official-alerts', async (req, res) => {
     }));
 
     res.json({
-      source: 'DWD Official Alerts (via BrightSky API)',
+      source: 'DWD (BrightSky API)',
       location: data.location?.name || 'Stadt Paderborn',
-      district: data.location?.district || 'Paderborn',
       fetchedAt: new Date().toISOString(),
       alerts,
     });
   } catch (err) {
-    res.json({
-      source: 'DWD Official Alerts (offline fallback)',
-      location: 'Paderborn',
-      fetchedAt: new Date().toISOString(),
-      alerts: [],
-      error: String(err),
-    });
+    res.status(502).json({ error: 'Could not reach DWD alert feed', detail: String(err), alerts: [] });
   }
 });
 
-// LIVE WEATHER + GLOFAS FLOOD DISCHARGE + USGS SEISMIC + PHYSICS RISK MODEL
 app.get('/api/live-hazards', async (req, res) => {
   const lat = Number(req.query.lat ?? 51.7189);
   const lon = Number(req.query.lon ?? 8.7575);
 
   try {
     const startTime = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&past_days=5&forecast_days=3&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m&daily=precipitation_sum,temperature_2m_max,wind_speed_10m_max&timezone=auto`;
+    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&past_days=5&forecast_days=3&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m&daily=precipitation_sum&timezone=auto`;
     const floodUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${lat}&longitude=${lon}&daily=river_discharge,river_discharge_mean&forecast_days=7`;
     const usgsUrl = `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=${encodeURIComponent(startTime)}&minmagnitude=2.5&latitude=${lat}&longitude=${lon}&maxradiuskm=600&orderby=time&limit=5`;
 
     const [weatherRes, floodRes, usgsRes] = await Promise.allSettled([
-      fetch(weatherUrl, { signal: AbortSignal.timeout(6500) }).then((r) => (r.ok ? r.json() : null)),
-      fetch(floodUrl, { signal: AbortSignal.timeout(6500) }).then((r) => (r.ok ? r.json() : null)),
-      fetch(usgsUrl, { signal: AbortSignal.timeout(6500) }).then((r) => (r.ok ? r.json() : null)),
+      fetch(weatherUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
+      fetch(floodUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
+      fetch(usgsUrl, { signal: AbortSignal.timeout(5500) }).then((r) => (r.ok ? r.json() : null)),
     ]);
 
     const weather = weatherRes.status === 'fulfilled' ? weatherRes.value : null;
     const flood = floodRes.status === 'fulfilled' ? floodRes.value : null;
     const usgs = usgsRes.status === 'fulfilled' ? usgsRes.value : null;
 
-    const current = weather?.current || {
-      temperature_2m: 4.0,
-      apparent_temperature: -1.5,
-      relative_humidity_2m: 82,
-      precipitation: 0.2,
-      wind_speed_10m: 22,
-      wind_gusts_10m: 48,
-    };
+    if (!weather && !flood && !usgs) {
+      return res.status(502).json({ error: 'All public sensor feeds are unreachable right now.' });
+    }
 
-    const dailyPrecip = weather?.daily?.precipitation_sum || [2, 4, 3, 5, 10, 6];
-    const apiScoreMm = computeAntecedentPrecipIndex(dailyPrecip.slice(0, 6), 0.85);
-    const heatIndexC = computeHeatIndexC(current.temperature_2m, current.relative_humidity_2m);
+    const cur = weather?.current;
+    const dailyPrecip = weather?.daily?.precipitation_sum || [];
+    const apiScoreMm = dailyPrecip.length ? computeAntecedentPrecipIndex(dailyPrecip.slice(0, 6), 0.85) : 0;
+    const heatIndexC = cur ? computeHeatIndexC(cur.temperature_2m, cur.relative_humidity_2m) : 0;
 
     const dischargeArr = flood?.daily?.river_discharge || [];
     const dischargeMeanArr = flood?.daily?.river_discharge_mean || [];
-    const riverDischarge = dischargeArr[0] ?? 0.42;
-    const riverDischargeMean = dischargeMeanArr[0] ?? 0.41;
+    const riverDischarge = dischargeArr[0] ?? 0;
+    const riverDischargeMean = dischargeMeanArr[0] ?? 0;
     const riverRatio = riverDischargeMean > 0 ? Number((riverDischarge / riverDischargeMean).toFixed(2)) : 1;
 
     const earthquakes = (usgs?.features || []).map((f) => ({
@@ -212,64 +200,114 @@ app.get('/api/live-hazards', async (req, res) => {
       ),
     }));
 
-    // Deterministic Statistical Risk Index (NOT an official warning!)
     const floodRisk = Math.min(35, Math.round(apiScoreMm * 0.8 + Math.max(0, (riverRatio - 1) * 20)));
     const heatRisk = heatIndexC >= 27 ? Math.min(25, Math.round((heatIndexC - 26) * 2.4)) : 0;
-    const windRisk = Math.min(25, Math.round(Math.max(0, current.wind_gusts_10m - 30) * 0.5));
+    const windRisk = cur ? Math.min(25, Math.round(Math.max(0, cur.wind_gusts_10m - 30) * 0.5)) : 0;
     const maxMag = earthquakes.reduce((m, q) => Math.max(m, q.mag), 0);
     const seismicRisk = maxMag >= 4.0 ? Math.min(15, Math.round((maxMag - 3.5) * 6)) : maxMag >= 2.5 ? 4 : 0;
-    const riskIndex = Math.min(100, Math.max(5, floodRisk + heatRisk + windRisk + seismicRisk));
-
-    // Example tsunami physics: shallow-water wave speed c = sqrt(g * h) at h = 4000m deep ocean
-    const tsunamiSpeedMs = Math.sqrt(9.81 * 4000);
-    const tsunamiSpeedKmh = Math.round(tsunamiSpeedMs * 3.6);
+    const index = Math.min(100, Math.max(0, floodRisk + heatRisk + windRisk + seismicRisk));
 
     res.json({
       fetchedAt: new Date().toISOString(),
       sources: {
-        weather: weather ? 'Open-Meteo Live' : 'Fallback',
-        flood: flood ? 'Open-Meteo Flood (GloFAS)' : 'Fallback',
+        weather: weather ? 'Open-Meteo' : 'Unavailable',
+        flood: flood ? 'Open-Meteo Flood (GloFAS)' : 'Unavailable',
         seismic: usgs ? 'USGS Earthquake Feed' : 'Unavailable',
       },
-      weather: {
-        temperatureC: current.temperature_2m,
-        apparentC: current.apparent_temperature,
-        humidityPct: current.relative_humidity_2m,
-        precipitationMm: current.precipitation,
-        windKmh: current.wind_speed_10m,
-        gustsKmh: current.wind_gusts_10m,
-        heatIndexC,
-      },
+      weather: cur
+        ? {
+            temperatureC: cur.temperature_2m,
+            apparentC: cur.apparent_temperature,
+            humidityPct: cur.relative_humidity_2m,
+            precipitationMm: cur.precipitation,
+            windKmh: cur.wind_speed_10m,
+            gustsKmh: cur.wind_gusts_10m,
+            heatIndexC,
+          }
+        : null,
       hydrology: {
         antecedentPrecipIndexMm: apiScoreMm,
         riverDischargeM3s: riverDischarge,
         riverDischargeMeanM3s: riverDischargeMean,
         riverRatio,
-        dischargeForecast7d: dischargeArr,
+        dischargeForecast7d: dischargeArr.slice(0, 7),
       },
       physicsReference: {
-        tsunamiDeepWaterSpeedKmh: tsunamiSpeedKmh,
-        formula: 'c = sqrt(g * h), API_d = 0.85 * API_{d-1} + P_d, NOAA Rothfusz Heat Index',
+        tsunamiDeepWaterSpeedKmh: Math.round(Math.sqrt(9.81 * 4000) * 3.6),
+        formula: 'API_d = 0.85 * API_{d-1} + P_d | NOAA Rothfusz | c = sqrt(g * h)',
       },
       earthquakes,
       riskModel: {
-        index: riskIndex,
-        level: riskIndex >= 65 ? 'elevated' : riskIndex >= 35 ? 'moderate' : 'low',
+        index,
+        level: index >= 65 ? 'elevated' : index >= 35 ? 'moderate' : 'low',
         breakdown: { floodRisk, heatRisk, windRisk, seismicRisk },
-        disclaimer: 'Statistical Risk Model — Not an Official Warning. ClearAlert never predicts earthquakes or invents alerts.',
+        disclaimer: 'Statistical summary of public sensors. Not an official warning or disaster prediction.',
       },
     });
   } catch (err) {
-    res.status(500).json({ error: 'Live hazard fetch failed', detail: String(err) });
+    res.status(502).json({ error: 'Failed to read sensor feeds', detail: String(err) });
   }
 });
 
+// Nearby shelters: Google Maps Places API (New) when GOOGLE_MAPS_API_KEY is configured,
+// otherwise OpenStreetMap Overpass API, falling back to verified Paderborn locations.
 app.get('/api/shelters', async (req, res) => {
   const lat = Number(req.query.lat ?? 51.7189);
   const lon = Number(req.query.lon ?? 8.7575);
 
+  if (hasMapsKey) {
+    try {
+      const resp = await fetch('https://places.googleapis.com/v1/places:searchNearby', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': MAPS_KEY,
+          'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.types',
+        },
+        body: JSON.stringify({
+          includedTypes: ['hospital', 'fire_station', 'community_center'],
+          maxResultCount: 6,
+          locationRestriction: {
+            circle: { center: { latitude: lat, longitude: lon }, radius: 4500 },
+          },
+        }),
+        signal: AbortSignal.timeout(5500),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const shelters = (data.places || []).map((p) => {
+          const pLat = p.location?.latitude ?? lat;
+          const pLon = p.location?.longitude ?? lon;
+          const dist = haversineKm(lat, lon, pLat, pLon);
+          const types = p.types || [];
+          const type = types.includes('hospital')
+            ? 'hospital'
+            : types.includes('fire_station')
+            ? 'fire_station'
+            : 'shelter';
+          return {
+            id: p.id,
+            name: p.displayName?.text || 'Emergency facility',
+            type,
+            lat: pLat,
+            lon: pLon,
+            address: p.formattedAddress || `${dist.toFixed(1)} km away`,
+            note: 'Google Places verified facility',
+            distanceKm: Number(dist.toFixed(2)),
+            etaMinWalk: Math.max(2, Math.round(dist * 12)),
+          };
+        }).sort((a, b) => a.distanceKm - b.distanceKm);
+        if (shelters.length > 0) {
+          return res.json({ source: 'Google Maps Places API', shelters });
+        }
+      }
+    } catch {
+      // fall through to Overpass / verified directory
+    }
+  }
+
   try {
-    const query = `[out:json][timeout:6];(
+    const query = `[out:json][timeout:5];(
       node["amenity"="hospital"](around:4500,${lat},${lon});
       node["amenity"="fire_station"](around:4500,${lat},${lon});
       node["amenity"="shelter"](around:4500,${lat},${lon});
@@ -278,7 +316,7 @@ app.get('/api/shelters', async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: `data=${encodeURIComponent(query)}`,
-      signal: AbortSignal.timeout(5500),
+      signal: AbortSignal.timeout(5000),
     });
     if (resp.ok) {
       const data = await resp.json();
@@ -286,14 +324,21 @@ app.get('/api/shelters', async (req, res) => {
         .filter((el) => el.tags?.name)
         .map((el) => {
           const dist = haversineKm(lat, lon, el.lat, el.lon);
-          const type = el.tags.amenity === 'hospital' ? 'hospital' : el.tags.amenity === 'fire_station' ? 'fire_station' : 'shelter';
+          const type =
+            el.tags.amenity === 'hospital'
+              ? 'hospital'
+              : el.tags.amenity === 'fire_station'
+              ? 'fire_station'
+              : 'shelter';
           return {
             id: `osm-${el.id}`,
             name: el.tags.name,
             type,
             lat: el.lat,
             lon: el.lon,
-            address: [el.tags['addr:street'], el.tags['addr:housenumber']].filter(Boolean).join(' ') || `${dist.toFixed(1)} km away`,
+            address:
+              [el.tags['addr:street'], el.tags['addr:housenumber']].filter(Boolean).join(' ') ||
+              `${dist.toFixed(1)} km away`,
             note: 'OpenStreetMap verified facility',
             distanceKm: Number(dist.toFixed(2)),
             etaMinWalk: Math.max(2, Math.round(dist * 12)),
@@ -302,7 +347,7 @@ app.get('/api/shelters', async (req, res) => {
         .sort((a, b) => a.distanceKm - b.distanceKm)
         .slice(0, 6);
       if (mapped.length >= 2) {
-        return res.json({ source: 'OpenStreetMap Live', shelters: mapped });
+        return res.json({ source: 'OpenStreetMap', shelters: mapped });
       }
     }
   } catch {
@@ -318,35 +363,90 @@ app.get('/api/shelters', async (req, res) => {
     };
   }).sort((a, b) => a.distanceKm - b.distanceKm);
 
-  res.json({ source: 'Verified Paderborn Directory', shelters });
+  res.json({ source: 'Verified Paderborn directory', shelters });
+});
+
+// In-app route calculation (Google Routes API when key set, otherwise direct segment estimate)
+app.post('/api/route', async (req, res) => {
+  const { originLat, originLon, destLat, destLon, mode = 'WALK' } = req.body || {};
+  if (originLat == null || originLon == null || destLat == null || destLon == null) {
+    return res.status(400).json({ error: 'Missing origin or destination coordinates.' });
+  }
+
+  if (hasMapsKey) {
+    try {
+      const resp = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': MAPS_KEY,
+          'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
+        },
+        body: JSON.stringify({
+          origin: { location: { latLng: { latitude: originLat, longitude: originLon } } },
+          destination: { location: { latLng: { latitude: destLat, longitude: destLon } } },
+          travelMode: mode === 'DRIVE' ? 'DRIVE' : 'WALK',
+        }),
+        signal: AbortSignal.timeout(5500),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const r = data.routes?.[0];
+        if (r) {
+          return res.json({
+            source: 'Google Routes API',
+            distanceKm: Number(((r.distanceMeters || 0) / 1000).toFixed(2)),
+            durationMin: Math.max(1, Math.round(parseInt(String(r.duration || '60s'), 10) / 60)),
+            encodedPolyline: r.polyline?.encodedPolyline || null,
+          });
+        }
+      }
+    } catch {
+      // fall through to direct estimate
+    }
+  }
+
+  const dist = haversineKm(originLat, originLon, destLat, destLon);
+  res.json({
+    source: 'Direct distance estimate (set GOOGLE_MAPS_API_KEY for street routing)',
+    distanceKm: Number(dist.toFixed(2)),
+    durationMin: Math.max(1, Math.round(dist * (mode === 'DRIVE' ? 2.5 : 12))),
+    encodedPolyline: null,
+  });
 });
 
 app.post('/api/translate-alert', async (req, res) => {
-  const { alertText, title, source, isTest, profile, language } = req.body || {};
-  if (!alertText) return res.status(400).json({ error: 'Missing alertText' });
+  const { alertText, title, source, isTest, household, language } = req.body || {};
+  if (!alertText) return res.status(400).json({ error: 'Missing alertText.' });
   const langLabel = language === 'hi' ? 'Hindi (Devanagari script)' : language === 'de' ? 'German' : 'English';
 
   if (!ai) {
-    return res.json({ mode: 'demo', model: 'local-deterministic-engine' });
+    return res.json({
+      configured: false,
+      message: 'GEMINI_API_KEY is not set on the server. Showing built-in guidance for this alert.',
+    });
   }
 
   try {
-    const prompt = `You are ClearAlert, a calm public safety translator.
-STRICT SAFETY RULE: NEVER predict disasters or invent warnings. ONLY explain the official alert below.
-Language: ${langLabel}.
-Alert Title: ${title}
-Official Source: ${source}
-Is Test Simulation: ${isTest ? 'YES' : 'NO'}
-Official Raw Text: ${alertText}
-Household: ${JSON.stringify(profile)}
+    const prompt = `You are writing calm, clear emergency directions for ClearAlert.
+Rules:
+- Never predict disasters or invent warnings.
+- Use only the official alert text below.
+- Write in plain short sentences in ${langLabel}. Do not use em dashes.
+- Tailor the steps to the people at home: ${JSON.stringify(household)}.
 
-Return JSON:
+Official source: ${source}
+Test simulation: ${isTest ? 'YES' : 'NO'}
+Title: ${title}
+Official text: ${alertText}
+
+Return JSON only:
 {
-  "headline": "Short clear headline in ${langLabel}",
-  "plainSummary": "2 calm sentences for this household",
-  "spokenScript": "20-second natural spoken script in ${langLabel}",
+  "headline": "short clear sentence",
+  "summary": "1 or 2 calm sentences",
+  "spokenScript": "short spoken announcement",
   "steps": [
-    { "id": "s1", "title": "3-6 word action", "detail": "Concrete instruction", "priority": "now" | "soon" | "prepare", "forWho": "member" }
+    { "id": "s1", "title": "3 to 6 words", "detail": "one plain instruction", "priority": "now", "forWho": "who this applies to" }
   ]
 }`;
 
@@ -356,69 +456,125 @@ Return JSON:
       response_format: { type: 'text', mime_type: 'application/json' },
     });
     const parsed = safeJsonParse(response.output_text);
-    if (!parsed?.steps) return res.status(502).json({ error: 'Invalid Gemini JSON' });
-    res.json({ mode: 'live-gemini', model: TEXT_MODEL, result: parsed });
+    if (!parsed?.steps) return res.status(502).json({ error: 'Server received an invalid response format.' });
+    res.json({ configured: true, model: TEXT_MODEL, result: parsed });
   } catch (err) {
-    res.status(502).json({ error: 'Gemini translation failed', detail: String(err) });
+    res.status(502).json({ error: 'Could not translate alert right now.', detail: String(err) });
   }
 });
 
-app.post('/api/audit-stock-photo', async (req, res) => {
-  const { imageBase64, mimeType, householdCount, language } = req.body || {};
-  const langLabel = language === 'hi' ? 'Hindi (Devanagari)' : language === 'de' ? 'German' : 'English';
+// Grounded Q&A strictly from official alert text + approved household notes.
+// Accepts either typed `question` or base64 audio (`audioBase64`, `audioMimeType`) for voice questions.
+app.post('/api/ask-alert', async (req, res) => {
+  const { question, audioBase64, audioMimeType, officialText, title, household, language } = req.body || {};
+  if (!officialText) return res.status(400).json({ error: 'Missing officialText.' });
+  if (!question && !audioBase64) return res.status(400).json({ error: 'Provide a question or audio clip.' });
 
-  if (!ai || !imageBase64 || imageBase64 === 'demo') {
+  const langLabel = language === 'hi' ? 'Hindi (Devanagari script)' : language === 'de' ? 'German' : 'English';
+  const fallbackUnknown =
+    language === 'hi'
+      ? 'सरकारी चेतावनी में इसकी जानकारी नहीं है। स्थानीय आपातकालीन निर्देशों का पालन करें।'
+      : language === 'de'
+      ? 'Dazu steht nichts in der amtlichen Warnung. Bitte folgen Sie den lokalen Notfallhinweisen.'
+      : "I don't know from the official alert. Follow local emergency instructions.";
+
+  if (!ai) {
     return res.json({
-      mode: 'demo',
-      model: 'local-vision-demo',
-      result: {
-        summary:
-          language === 'hi'
-            ? 'डेमो स्कैन पूरा: लाइव फ़ोटो पहचान के लिए .env में GEMINI_API_KEY जोड़ें।'
-            : language === 'de'
-            ? 'Demo-Scan abgeschlossen: Für echte KI-Fotoanalyse GEMINI_API_KEY in .env setzen.'
-            : 'Demo scan complete: add GEMINI_API_KEY in .env for live Gemini Vision pantry recognition.',
-        detected: [
-          { name: 'Drinking Water', estimatedQty: 6, unit: 'L', category: 'water' },
-          { name: 'Canned Food', estimatedQty: 4, unit: 'cans', category: 'food' },
-          { name: 'First-Aid Kit', estimatedQty: 1, unit: 'kit', category: 'medical' },
-        ],
-        recommendations: [
-          `Add ${Math.max(3, (householdCount || 3) * 9 - 6)}L more sealed water for a 72-hour reserve.`,
-          'Verify flashlight batteries & power bank charge monthly.',
-          'Check prescription medicine expiry dates.',
-        ],
-      },
+      configured: false,
+      transcript: question || '',
+      answer: fallbackUnknown,
+      grounded: false,
+      note: 'Set GEMINI_API_KEY in server/.env to enable live grounded voice answers.',
     });
   }
 
   try {
-    const cleanB64 = imageBase64.replace(/^data:[^;]+;base64,/, '');
+    let userQuestion = String(question || '').trim();
+    if (!userQuestion && audioBase64) {
+      const cleanAudio = String(audioBase64).replace(/^data:[^;]+;base64,/, '');
+      const txResp = await ai.interactions.create({
+        model: TEXT_MODEL,
+        input: [
+          { type: 'audio', mime_type: audioMimeType || 'audio/mp4', data: cleanAudio },
+          { type: 'text', text: 'Transcribe this short spoken question verbatim. Return plain text only.' },
+        ],
+      });
+      userQuestion = (txResp.output_text || '').trim();
+    }
+
+    const prompt = `Answer the user's question about an active emergency warning.
+Strict grounding rules:
+- Use ONLY the official alert text and household profile below.
+- If the official text does not answer the question (for example exact street water depth, future time, or unverified claims), reply exactly with: "${fallbackUnknown}"
+- Write in plain short sentences in ${langLabel}. Do not use em dashes. Never predict disasters.
+
+Official alert title: ${title || 'Official warning'}
+Official alert text: ${officialText}
+Household: ${JSON.stringify(household || [])}
+Question: ${userQuestion}
+
+Return JSON only:
+{ "answer": "...", "grounded": true, "quote": "short phrase from the official text or empty string" }`;
+
+    const response = await ai.interactions.create({
+      model: TEXT_MODEL,
+      input: prompt,
+      response_format: { type: 'text', mime_type: 'application/json' },
+    });
+    const parsed = safeJsonParse(response.output_text);
+    if (!parsed) return res.status(502).json({ error: 'Could not read grounded answer.' });
+    res.json({
+      configured: true,
+      model: TEXT_MODEL,
+      transcript: userQuestion,
+      answer: parsed.answer || fallbackUnknown,
+      grounded: Boolean(parsed.grounded),
+      quote: parsed.quote || '',
+    });
+  } catch (err) {
+    res.status(502).json({ error: 'Voice question failed.', detail: String(err) });
+  }
+});
+
+// Honest supply photo check (no fake results when key is missing)
+app.post('/api/audit-stock-photo', async (req, res) => {
+  const { imageBase64, mimeType, householdCount, language } = req.body || {};
+  if (!imageBase64) return res.status(400).json({ error: 'Please select or capture a photo first.' });
+
+  if (!ai) {
+    return res.status(503).json({
+      configured: false,
+      error: 'Photo check needs GEMINI_API_KEY in server/.env. No items were guessed.',
+    });
+  }
+
+  const langLabel = language === 'hi' ? 'Hindi (Devanagari)' : language === 'de' ? 'German' : 'English';
+  try {
+    const cleanB64 = String(imageBase64).replace(/^data:[^;]+;base64,/, '');
     const response = await ai.interactions.create({
       model: TEXT_MODEL,
       input: [
         { type: 'image', mime_type: mimeType || 'image/jpeg', data: cleanB64 },
         {
           type: 'text',
-          text: `Inspect this household pantry/emergency kit photo for ${householdCount || 3} people. Respond ONLY in JSON in ${langLabel}: { "summary": "...", "detected": [{ "name": "...", "estimatedQty": 2, "unit": "L|cans|kit|pcs", "category": "water|food|medical|power|documents|pets" }], "recommendations": ["...", "..."] }`,
+          text: `Look at this photo of emergency supplies for ${householdCount || 3} people. List only items you can clearly see, then list what seems missing for 72 hours (water 9L/person, non-perishable food, first aid, flashlight/batteries, power bank, documents). Write in plain ${langLabel}. No em dashes. Return JSON only: { "summary": "...", "detected": [{ "name": "...", "estimatedQty": 2, "unit": "L|cans|kit|pcs", "category": "water|food|medical|power|documents|pets" }], "missing": ["...", "..."] }`,
         },
       ],
       response_format: { type: 'text', mime_type: 'application/json' },
     });
     const parsed = safeJsonParse(response.output_text);
-    if (!parsed) return res.status(502).json({ error: 'Invalid Vision JSON' });
-    res.json({ mode: 'live-gemini', model: TEXT_MODEL, result: parsed });
+    if (!parsed) return res.status(502).json({ error: 'Could not read photo check result.' });
+    res.json({ configured: true, model: TEXT_MODEL, result: parsed });
   } catch (err) {
-    res.status(502).json({ error: 'Vision audit failed', detail: String(err) });
+    res.status(502).json({ error: 'Photo check failed.', detail: String(err) });
   }
 });
 
-// Gemini 3.8 Flash TTS endpoint (falls back cleanly to device expo-speech when no key)
 app.post('/api/tts', async (req, res) => {
   const { text, language } = req.body || {};
-  if (!text) return res.status(400).json({ error: 'Missing text' });
+  if (!text) return res.status(400).json({ error: 'Missing text.' });
   if (!ai) {
-    return res.json({ mode: 'device-speech', message: 'Using native expo-speech offline voice.' });
+    return res.json({ mode: 'device-speech', message: 'Using device voice.' });
   }
 
   try {
@@ -428,14 +584,14 @@ app.post('/api/tts', async (req, res) => {
         {
           type: 'text',
           text,
-          annotations: [{ type: 'speech_metadata', style: 'calm, clear, reassuring public safety announcer' }],
+          annotations: [{ type: 'speech_metadata', style: 'calm, steady, clear speaker' }],
         },
       ],
       response_modalities: ['audio'],
     });
     if (response.output_audio?.data) {
       return res.json({
-        mode: 'live-gemini-tts',
+        mode: 'live-tts',
         model: TTS_MODEL,
         mimeType: response.output_audio.mime_type || 'audio/wav',
         audioBase64: response.output_audio.data,
@@ -449,5 +605,5 @@ app.post('/api/tts', async (req, res) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`ClearAlert Mobile API listening on http://localhost:${PORT} (Gemini live: ${hasGeminiKey})`);
+  console.log(`ClearAlert server on http://localhost:${PORT} (Gemini: ${hasGeminiKey}, Google Maps: ${hasMapsKey})`);
 });

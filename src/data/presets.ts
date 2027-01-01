@@ -2,61 +2,62 @@ import { ActionStep, AlertMode, HouseholdMember, Language, LiveDwdAlert, Shelter
 
 export const PADERBORN = {
   name: 'Paderborn, Germany',
+  shortName: 'Paderborn',
   lat: 51.7189,
   lon: 8.7575,
   ars: '057740000000',
   emergencyNumbers: [
-    { label: 'Emergency / Fire / EMS', number: '112', note: 'EU-wide life-threatening' },
+    { label: 'Fire, rescue and medical', number: '112', note: 'EU-wide emergency' },
     { label: 'Police', number: '110', note: 'Immediate police help' },
-    { label: 'Medical On-Call', number: '116117', note: 'Non-emergency urgent care' },
+    { label: 'Medical on-call', number: '116117', note: 'Urgent non-emergency care' },
   ],
 };
 
 export const INITIAL_MEMBERS: HouseholdMember[] = [
-  { id: 'm1', name: 'Umang (You)', role: 'self', age: 26, note: 'Primary contact', status: 'safe' },
-  { id: 'm2', name: 'Dadi (Grandma)', role: 'elderly', age: 74, note: 'Heart meds + walker', status: 'pending' },
-  { id: 'm3', name: 'Aarav', role: 'child', age: 7, note: 'Spare clothes & water', status: 'safe' },
-  { id: 'm4', name: 'Milo (Dog)', role: 'pet', age: 4, note: 'Leash + 3 days kibble', status: 'pending' },
+  { id: 'm1', name: 'Umang (You)', role: 'self', age: 26, note: 'Primary contact', status: 'safe', updatedAt: new Date().toISOString() },
+  { id: 'm2', name: 'Grandmother', role: 'elderly', age: 74, note: 'Heart medicine, uses walker', status: 'pending', updatedAt: new Date().toISOString() },
+  { id: 'm3', name: 'Child', role: 'child', age: 7, note: 'Spare clothes and water', status: 'safe', updatedAt: new Date().toISOString() },
+  { id: 'm4', name: 'Dog', role: 'pet', age: 4, note: 'Leash and 3 days food', status: 'pending', updatedAt: new Date().toISOString() },
 ];
 
 export const INITIAL_SUPPLIES: SupplyItem[] = [
-  { id: 's1', name: 'Drinking Water (sealed)', category: 'water', have: 18, target: 27, unit: 'L', expiresAt: '2027-09' },
-  { id: 's2', name: 'Canned / Dry Food', category: 'food', have: 9, target: 18, unit: 'cans', expiresAt: '2027-06' },
-  { id: 's3', name: 'Prescription Meds & First Aid', category: 'medical', have: 1, target: 2, unit: 'kit', expiresAt: '2027-03' },
-  { id: 's4', name: 'Power Bank & Batteries', category: 'power', have: 1, target: 2, unit: 'unit' },
-  { id: 's5', name: 'Flashlight / Headlamp', category: 'power', have: 2, target: 2, unit: 'pcs' },
-  { id: 's6', name: 'Waterproof ID Folder', category: 'documents', have: 1, target: 1, unit: 'folder' },
-  { id: 's7', name: 'Pet Food & Leash', category: 'pets', have: 2, target: 3, unit: 'day' },
+  { id: 's1', name: 'Drinking water (sealed)', category: 'water', have: 18, target: 27, unit: 'L', expiresAt: '2027-09' },
+  { id: 's2', name: 'Canned and dry food', category: 'food', have: 9, target: 18, unit: 'cans', expiresAt: '2027-06' },
+  { id: 's3', name: 'Medicines and first aid', category: 'medical', have: 1, target: 2, unit: 'kits', expiresAt: '2027-03' },
+  { id: 's4', name: 'Power bank and batteries', category: 'power', have: 1, target: 2, unit: 'units' },
+  { id: 's5', name: 'Flashlight or headlamp', category: 'power', have: 2, target: 2, unit: 'pcs' },
+  { id: 's6', name: 'Waterproof ID folder', category: 'documents', have: 1, target: 1, unit: 'folder' },
+  { id: 's7', name: 'Pet food and spare leash', category: 'pets', have: 2, target: 3, unit: 'days' },
 ];
 
 export const FALLBACK_SHELTERS: Shelter[] = [
-  { id: 'pb-1', name: 'St. Vincenz-Krankenhaus', type: 'hospital', lat: 51.7204, lon: 8.7545, address: 'Am Busdorf 2, 33098 Paderborn', note: '24/7 Emergency department', distanceKm: 0.3, etaMinWalk: 4 },
-  { id: 'pb-3', name: 'Schützenhof Paderborn', type: 'shelter', lat: 51.7248, lon: 8.7618, address: 'Schützenplatz 1, 33102 Paderborn', note: 'High-capacity municipal hall', distanceKm: 0.7, etaMinWalk: 9 },
-  { id: 'pb-4', name: 'Brüderkrankenhaus St. Josef', type: 'hospital', lat: 51.7186, lon: 8.7676, address: 'Husener Str. 46, 33098 Paderborn', note: 'Hospital w/ backup power', distanceKm: 0.7, etaMinWalk: 9 },
-  { id: 'pb-2', name: 'Feuerwehr Paderborn HQ', type: 'fire_station', lat: 51.7145, lon: 8.742, address: 'Breslauer Str. 36, 33098 Paderborn', note: 'Rescue & civil defense hub', distanceKm: 1.2, etaMinWalk: 14 },
+  { id: 'pb-1', name: 'St. Vincenz-Krankenhaus', type: 'hospital', lat: 51.7204, lon: 8.7545, address: 'Am Busdorf 2, 33098 Paderborn', note: '24/7 emergency department', distanceKm: 0.3, etaMinWalk: 4 },
+  { id: 'pb-3', name: 'Schutzenhof Paderborn', type: 'shelter', lat: 51.7248, lon: 8.7618, address: 'Schutzenplatz 1, 33102 Paderborn', note: 'Municipal gathering hall', distanceKm: 0.7, etaMinWalk: 9 },
+  { id: 'pb-4', name: 'Bruderkrankenhaus St. Josef', type: 'hospital', lat: 51.7186, lon: 8.7676, address: 'Husener Str. 46, 33098 Paderborn', note: 'Hospital with backup power', distanceKm: 0.7, etaMinWalk: 9 },
+  { id: 'pb-2', name: 'Feuerwehr Paderborn HQ', type: 'fire_station', lat: 51.7145, lon: 8.742, address: 'Breslauer Str. 36, 33098 Paderborn', note: 'Rescue and civil defense hub', distanceKm: 1.2, etaMinWalk: 14 },
 ];
 
 export const TEST_SIMULATIONS: Record<Exclude<AlertMode, 'live'>, { title: string; source: string; officialText: string; minutes: number }> = {
   'flood-test': {
-    title: 'TEST: Urban Flood Warning — Paderborn',
-    source: 'DWD / NINA Simulation',
+    title: 'TEST SIMULATION: Urban flood warning',
+    source: 'DWD / NINA test sample',
     minutes: 90,
     officialText:
-      'TEST ALERT — NOT AN ACTUAL EMERGENCY. Cumulative rainfall expected above 45 mm/3h with localized surface runoff in low-lying streets. Avoid basements and underground garages. Move vulnerable persons and medicines to elevated floors.',
+      'TEST SIMULATION, NOT AN ACTUAL EMERGENCY. Heavy rainfall expected above 45 mm in 3 hours with rising water in low-lying streets and basements in Paderborn. Avoid basements and underground garages. Move vulnerable people and essential medicines to upper floors.',
   },
   'tsunami-test': {
-    title: 'TEST: Coastal Tsunami Advisory',
-    source: 'Coastal Warning Simulation',
+    title: 'TEST SIMULATION: Coastal wave advisory',
+    source: 'Coastal warning test sample',
     minutes: 25,
     officialText:
-      'TEST ALERT — NOT AN ACTUAL EMERGENCY. Simulated coastal wave advisory following offshore seismic event. Move inland and above 10m elevation on foot immediately. Do not use cars.',
+      'TEST SIMULATION, NOT AN ACTUAL EMERGENCY. Simulated coastal sea-level advisory after an offshore earthquake. Move inland and above 10 m elevation on foot now. Do not wait to drive a car.',
   },
   'heat-test': {
-    title: 'TEST: Extreme Heat Warning — Paderborn',
-    source: 'DWD Heat Advisory Simulation',
+    title: 'TEST SIMULATION: Extreme heat warning',
+    source: 'DWD heat test sample',
     minutes: 180,
     officialText:
-      'TEST ALERT — NOT AN ACTUAL EMERGENCY. Forecast afternoon temperature above 37°C with high night minimums. Avoid outdoor exertion 11:00–17:00 and check on elderly relatives.',
+      'TEST SIMULATION, NOT AN ACTUAL EMERGENCY. Afternoon temperature forecast above 37 C with warm nights. Avoid strenuous outdoor activity between 11:00 and 17:00. Check on elderly relatives regularly.',
   },
 };
 
@@ -65,53 +66,89 @@ export function getLocalizedPlan(
   lang: Language,
   liveAlert: LiveDwdAlert | null
 ): { headline: string; summary: string; spoken: string; steps: ActionStep[] } {
-  if (mode === 'live' && liveAlert) {
+  if (mode === 'live') {
+    if (!liveAlert) {
+      if (lang === 'hi') {
+        return {
+          headline: 'पडरबॉर्न में अभी कोई सरकारी चेतावनी नहीं है।',
+          summary: 'शांत समय है। आप चाहें तो टेस्ट सिमुलेशन चलाकर योजना देख सकते हैं।',
+          spoken: 'पडरबॉर्न में अभी कोई सक्रिय सरकारी चेतावनी नहीं है।',
+          steps: [
+            { id: 'c1', title: 'आपातकालीन पानी और राशन जांचें', detail: 'परिवार के लिए कम से कम 27 लीटर सीलबंद पानी तैयार रखें।', priority: 'prepare', forWho: 'पूरा परिवार' },
+            { id: 'c2', title: 'पावर बैंक चार्ज रखें', detail: 'बैकअप बैटरी हमेशा 80% से ऊपर रखें।', priority: 'prepare', forWho: 'सभी' },
+          ],
+        };
+      }
+      if (lang === 'de') {
+        return {
+          headline: 'Keine aktiven Warnungen fur Paderborn.',
+          summary: 'Alles ist ruhig. Nutze die Zeit fur einen kurzen Vorratscheck.',
+          spoken: 'Derzeit gibt es keine aktiven amtlichen Warnungen fur Paderborn.',
+          steps: [
+            { id: 'c1', title: 'Trinkwasser und Vorrat prufen', detail: 'Halte mindestens 27 Liter Wasser fur 72 Stunden bereit.', priority: 'prepare', forWho: 'Haushalt' },
+            { id: 'c2', title: 'Powerbank laden', detail: 'Ersatzakkus fur Stromausfalle voll geladen halten.', priority: 'prepare', forWho: 'Alle' },
+          ],
+        };
+      }
+      return {
+        headline: 'No active warnings for Paderborn right now.',
+        summary: 'Everything looks calm. Use a quiet moment to check water, medicine, and battery levels.',
+        spoken: 'There are no active official warnings for Paderborn right now.',
+        steps: [
+          { id: 'c1', title: 'Check drinking water and food', detail: 'Keep at least 27 L of sealed water on hand for 72 hours.', priority: 'prepare', forWho: 'Household' },
+          { id: 'c2', title: 'Top up your power bank', detail: 'Keep spare batteries charged above 80 percent.', priority: 'prepare', forWho: 'Everyone' },
+        ],
+      };
+    }
+
     const isWind = /wind/i.test(liveAlert.eventEn);
-    const isIce = /icy|glätte|slip/i.test(liveAlert.eventEn);
+    const isIce = /icy|glatte|slip/i.test(liveAlert.eventEn);
     if (lang === 'hi') {
       return {
         headline: isWind
-          ? 'तेज़ हवाओं की आधिकारिक चेतावनी — बाहर रखी हल्की चीज़ें सुरक्षित करें।'
+          ? 'तेज़ हवाओं की चेतावनी: बाहर रखी हल्की चीज़ें अंदर रखें।'
           : isIce
-          ? 'सड़क पर फिसलन (बर्फ़) की चेतावनी — बुज़ुर्गों और बच्चों का ध्यान रखें।'
-          : 'आधिकारिक DWD मौसम चेतावनी जारी है।',
-        summary: `${liveAlert.headlineEn} — जर्मन सरकारी DWD फ़ीड से सीधे प्राप्त।`,
-        spoken: `पडरबॉर्न के लिए आधिकारिक DWD चेतावनी। ${isWind ? 'तेज़ हवाएँ चल रही हैं। बालकनी और बाहर की ढीली चीज़ें बाँध दें।' : 'सड़क पर फिसलन हो सकती है। धीरे चलें और बुज़ुर्गों का हाथ पकड़ें।'}`,
+          ? 'फिसलन की चेतावनी: सड़क पर धीरे चलें और बुज़ुर्गों का ध्यान रखें।'
+          : liveAlert.headlineEn,
+        summary: 'जर्मनी के सरकारी DWD स्रोत से सीधी सूचना।',
+        spoken: isWind
+          ? 'पडरबॉर्न में तेज़ हवाओं की सरकारी चेतावनी है। बाहर रखी हल्की चीज़ें बाँध दें या अंदर रखें।'
+          : 'पडरबॉर्न में फिसलन की चेतावनी है। संभलकर चलें और बुज़ुर्गों को अकेले बाहर न भेजें।',
         steps: [
-          { id: 'l1', title: isWind ? 'बालकनी की चीज़ें अंदर रखें' : 'धीरे चलें और फिसलन से बचें', detail: isWind ? 'गमले, कुर्सियाँ और ढीले कवर सुरक्षित करें।' : 'ग्रिप वाले जूते पहनें; दादी को अकेले बाहर न जाने दें।', priority: 'now', forWho: 'पूरा परिवार' },
-          { id: 'l2', title: 'पावर बैंक और फ़ोन चार्ज रखें', detail: 'मौसम बिगड़ने पर बिजली जा सकती है।', priority: 'soon', forWho: 'सभी सदस्य' },
-          { id: 'l3', title: 'बुज़ुर्गों की हालचाल पूछें', detail: 'फ़ोन कर पुष्टि करें कि सब सुरक्षित घर के अंदर हैं।', priority: 'prepare', forWho: 'दादी (74)' },
+          { id: 'l1', title: isWind ? 'बालकनी की ढीली चीज़ें सुरक्षित करें' : 'ग्रिप वाले जूते पहनें', detail: isWind ? 'गमले, कुर्सियाँ और कवर अंदर रखें।' : 'बर्फ़ वाली सड़क पर दादी को अकेले न जाने दें।', priority: 'now', forWho: 'पूरा परिवार' },
+          { id: 'l2', title: 'फ़ोन और पावर बैंक चार्ज रखें', detail: 'मौसम बिगड़ने पर बिजली जा सकती है।', priority: 'soon', forWho: 'सभी' },
+          { id: 'l3', title: 'परिवार की हालचाल लें', detail: 'पुष्टि करें कि सभी सदस्य सुरक्षित घर के अंदर हैं।', priority: 'prepare', forWho: 'दादी (74)' },
         ],
       };
     }
     if (lang === 'de') {
       return {
         headline: isWind
-          ? 'Amtliche Windböen-Warnung — lose Gegenstände jetzt sichern.'
+          ? 'Windboen gemeldet: lose Gegenstande jetzt sichern.'
           : isIce
-          ? 'Amtliche Glättewarnung — Rutschgefahr im Straßenverkehr.'
+          ? 'Glattewarnung: langsam gehen und Altere begleiten.'
           : liveAlert.headlineDe,
         summary: liveAlert.descriptionDe || liveAlert.headlineDe,
-        spoken: `Amtliche DWD-Warnung für Paderborn. ${liveAlert.instructionDe || liveAlert.headlineDe}`,
+        spoken: `Amtliche DWD-Warnung fur Paderborn. ${liveAlert.instructionDe || liveAlert.headlineDe}`,
         steps: [
-          { id: 'l1', title: isWind ? 'Lose Gegenstände sichern' : 'Rutschfeste Schuhe & langsam fahren', detail: liveAlert.instructionDe || 'Schutzmaßnahmen beachten.', priority: 'now', forWho: 'Gesamter Haushalt' },
-          { id: 'l2', title: 'Powerbank & Handy laden', detail: 'Für kurzfristige Ausfälle griffbereit halten.', priority: 'soon', forWho: 'Alle' },
-          { id: 'l3', title: 'Oma kurz anrufen', detail: isIce ? 'Nicht allein bei Glätte hinausgehen.' : 'Prüfen, ob Fenster fest geschlossen sind.', priority: 'prepare', forWho: 'Dadi (74)' },
+          { id: 'l1', title: isWind ? 'Balkon und Garten sichern' : 'Rutschfeste Schuhe tragen', detail: liveAlert.instructionDe || 'Amtliche Hinweise beachten.', priority: 'now', forWho: 'Haushalt' },
+          { id: 'l2', title: 'Handy und Powerbank laden', detail: 'Fur kurzfristige Storungen griffbereit halten.', priority: 'soon', forWho: 'Alle' },
+          { id: 'l3', title: 'Kurz bei Oma melden', detail: isIce ? 'Bei Glatte nicht allein hinausgehen.' : 'Prüfen, ob alle Fenster zu sind.', priority: 'prepare', forWho: 'Oma (74)' },
         ],
       };
     }
     return {
       headline: isWind
-        ? 'Official wind gusts active — secure loose items outside now.'
+        ? 'Wind gusts active in Paderborn. Bring loose items inside.'
         : isIce
-        ? 'Icy surfaces warning — protect Grandma and slow down outside.'
+        ? 'Icy roads warning in Paderborn. Take extra care outside.'
         : liveAlert.headlineEn,
-      summary: `${liveAlert.descriptionEn || liveAlert.headlineEn} (Live DWD feed for Paderborn)`,
+      summary: liveAlert.descriptionEn || liveAlert.headlineEn,
       spoken: `Live DWD warning for Paderborn. ${liveAlert.instructionEn || liveAlert.headlineEn}`,
       steps: [
-        { id: 'l1', title: isWind ? 'Secure balcony & yard items' : 'Wear grip shoes & avoid black ice', detail: liveAlert.instructionEn || 'Follow official municipal advice.', priority: 'now', forWho: 'Whole household' },
-        { id: 'l2', title: 'Keep phone & power bank charged', detail: 'Prepare for short localized weather disruptions.', priority: 'soon', forWho: 'Everyone' },
-        { id: 'l3', title: 'Check on Grandma & Aarav', detail: isIce ? 'Keep Grandma indoors until pavements clear.' : 'Ensure windows are latched and Milo stays leashed.', priority: 'prepare', forWho: 'Elderly & kids' },
+        { id: 'l1', title: isWind ? 'Secure balcony and yard items' : 'Wear shoes with good grip', detail: liveAlert.instructionEn || 'Follow local safety instructions.', priority: 'now', forWho: 'Everyone' },
+        { id: 'l2', title: 'Keep your phone charged', detail: 'Top up your power bank in case power blinks.', priority: 'soon', forWho: 'Household' },
+        { id: 'l3', title: 'Check in on older family', detail: isIce ? 'Help Grandmother avoid icy sidewalks.' : 'Close windows and leash the dog outside.', priority: 'prepare', forWho: 'Grandmother (74)' },
       ],
     };
   }
@@ -119,33 +156,33 @@ export function getLocalizedPlan(
   if (mode === 'tsunami-test') {
     const t = {
       en: {
-        headline: 'Move inland to higher ground on foot right now.',
-        summary: 'TEST SIMULATION: Low-lying coastal zones face sudden wave surges. Skip your car and move above 10 m elevation.',
-        spoken: 'Test tsunami advisory. Leave low ground on foot immediately and take medicines, IDs, and family members uphill.',
+        headline: 'Walk to higher ground now. Leave your car behind.',
+        summary: 'TEST SIMULATION: Low coastal areas can flood suddenly. Move inland above 10 m on foot.',
+        spoken: 'Test simulation. Leave low ground on foot now and bring medicine, IDs, and family members uphill.',
         steps: [
-          { id: 't1', title: 'Leave low ground immediately', detail: 'Walk uphill away from water. Avoid driving into traffic.', priority: 'now' as const, forWho: 'Everyone' },
-          { id: 't2', title: 'Help Grandma with meds first', detail: 'Bring heart medication, glasses, and walker.', priority: 'now' as const, forWho: 'Dadi (74)' },
-          { id: 't3', title: 'Keep Aarav & Milo close', detail: 'Hold hands and secure pet leash before exiting.', priority: 'soon' as const, forWho: 'Child & pet' },
+          { id: 't1', title: 'Leave low ground on foot', detail: 'Walk uphill away from water. Cars get stuck in traffic.', priority: 'now' as const, forWho: 'Everyone' },
+          { id: 't2', title: 'Help Grandmother first', detail: 'Take heart medicine, glasses, and her walker.', priority: 'now' as const, forWho: 'Grandmother (74)' },
+          { id: 't3', title: 'Keep child and dog close', detail: 'Hold hands and clip the leash before stepping out.', priority: 'soon' as const, forWho: 'Child and dog' },
         ],
       },
       hi: {
-        headline: 'तुरंत पैदल ऊँची और सुरक्षित जगह पर निकलें।',
-        summary: 'टेस्ट सिमुलेशन: तटीय निचले इलाकों में तेज़ लहरों का ख़तरा। गाड़ी न निकालें, पैदल ऊँचाई पर जाएँ।',
-        spoken: 'यह टेस्ट सुनामी चेतावनी है। तुरंत पैदल ऊँची जगह जाएँ और केवल ज़रूरी दवाइयाँ व कागज़ात साथ लें।',
+        headline: 'अभी पैदल ऊँची जगह जाएँ। गाड़ी छोड़ दें।',
+        summary: 'टेस्ट सिमुलेशन: निचले तटीय इलाकों में पानी तेज़ी से बढ़ सकता है।',
+        spoken: 'टेस्ट सिमुलेशन। तुरंत पैदल ऊँची जगह जाएँ और केवल दवाइयाँ व पहचान पत्र साथ लें।',
         steps: [
-          { id: 't1', title: 'निचला इलाका तुरंत छोड़ें', detail: 'पानी से दूर ऊँचाई की ओर पैदल बढ़ें।', priority: 'now' as const, forWho: 'पूरा परिवार' },
-          { id: 't2', title: 'दादी और दवाइयों को संभालें', detail: 'दिल की दवाई और वॉकर साथ लें।', priority: 'now' as const, forWho: 'दादी (74)' },
-          { id: 't3', title: 'आरव और मिलो को साथ रखें', detail: 'हाथ पकड़कर रखें और पट्टा बाँध लें।', priority: 'soon' as const, forWho: 'बच्चा व पालतू' },
+          { id: 't1', title: 'पैदल ऊँचाई पर निकलें', detail: 'पानी से दूर जाएँ। ट्रैफ़िक में गाड़ी फँस सकती है।', priority: 'now' as const, forWho: 'सभी' },
+          { id: 't2', title: 'दादी की पहले मदद करें', detail: 'दवाइयाँ, चश्मा और वॉकर साथ लें।', priority: 'now' as const, forWho: 'दादी (74)' },
+          { id: 't3', title: 'बच्चे और कुत्ते को साथ रखें', detail: 'बाहर निकलने से पहले पट्टा बाँधें।', priority: 'soon' as const, forWho: 'बच्चा व पालतू' },
         ],
       },
       de: {
-        headline: 'Sofort zu Fuß auf höher gelegenes Gelände gehen.',
-        summary: 'TESTSIMULATION: In flachen Küstengebieten drohen plötzliche Wellen. Auto stehen lassen und über 10 m steigen.',
-        spoken: 'Test-Tsunamiwarnung. Sofort zu Fuß höheres Gelände aufsuchen. Nur Medikamente und Ausweise mitnehmen.',
+        headline: 'Jetzt zu Fuss auf hohes Gelande gehen.',
+        summary: 'TESTSIMULATION: Flache Kustengebiete konnen rasch uberflutet werden. Auto stehen lassen.',
+        spoken: 'Testsimulation. Sofort zu Fuss bergauf gehen. Nur Medikamente und Ausweise mitnehmen.',
         steps: [
-          { id: 't1', title: 'Gefahrenzone sofort verlassen', detail: 'Zu Fuß bergauf gehen, Staus vermeiden.', priority: 'now' as const, forWho: 'Alle' },
-          { id: 't2', title: 'Oma zuerst begleiten', detail: 'Herzmedikamente und Gehhilfe einpacken.', priority: 'now' as const, forWho: 'Dadi (74)' },
-          { id: 't3', title: 'Aarav & Milo sichern', detail: 'An die Hand nehmen und Leine anlegen.', priority: 'soon' as const, forWho: 'Kind & Hund' },
+          { id: 't1', title: 'Tiefe Bereiche sofort verlassen', detail: 'Zu Fuss weg vom Wasser gehen, Staus vermeiden.', priority: 'now' as const, forWho: 'Alle' },
+          { id: 't2', title: 'Oma zuerst begleiten', detail: 'Herzmedikamente und Gehhilfe einpacken.', priority: 'now' as const, forWho: 'Oma (74)' },
+          { id: 't3', title: 'Kind und Hund sichern', detail: 'Hand halten und Leine anlegen.', priority: 'soon' as const, forWho: 'Kind und Hund' },
         ],
       },
     };
@@ -155,72 +192,71 @@ export function getLocalizedPlan(
   if (mode === 'heat-test') {
     const h = {
       en: {
-        headline: 'Stay indoors from 11:00–17:00 and hydrate every hour.',
-        summary: 'TEST SIMULATION: Afternoon heat above 37°C poses dehydration risks for elderly adults, kids, and pets.',
-        spoken: 'Test heatwave warning. Close sunny blinds, drink water every hour, and keep Grandma and Milo cool indoors.',
+        headline: 'Stay indoors from 11:00 to 17:00 and drink water hourly.',
+        summary: 'TEST SIMULATION: Afternoon heat above 37 C puts older adults, kids, and pets at risk.',
+        spoken: 'Test heat warning. Close sunny blinds, drink water every hour, and keep Grandmother indoors.',
         steps: [
-          { id: 'h1', title: 'Shade rooms & close blinds', detail: 'Keep hot midday air outside; air out after sunset.', priority: 'now' as const, forWho: 'Home' },
-          { id: 'h2', title: 'Offer Grandma water hourly', detail: 'Thirst signals weaken with age during extreme heat.', priority: 'now' as const, forWho: 'Dadi (74)' },
-          { id: 'h3', title: 'Skip midday asphalt walks', detail: 'Keep cool water ready for Aarav and Milo.', priority: 'soon' as const, forWho: 'Child & pet' },
+          { id: 'h1', title: 'Close sunny blinds', detail: 'Keep hot air out until sunset.', priority: 'now' as const, forWho: 'Home' },
+          { id: 'h2', title: 'Give Grandmother water hourly', detail: 'Offer small glasses even if she does not feel thirsty.', priority: 'now' as const, forWho: 'Grandmother (74)' },
+          { id: 'h3', title: 'Skip midday walks', detail: 'Hot asphalt hurts paws and tires children fast.', priority: 'soon' as const, forWho: 'Child and dog' },
         ],
       },
       hi: {
-        headline: 'सुबह 11 से शाम 5 तक घर के अंदर रहें और हर घंटे पानी पिएँ।',
-        summary: 'टेस्ट सिमुलेशन: 37°C से अधिक गर्मी में बुज़ुर्गों, बच्चों और पालतू जानवरों को लू से बचाएँ।',
-        spoken: 'यह गर्मी की टेस्ट चेतावनी है। खिड़कियों के पर्दे बंद रखें और हर घंटे पानी और ओआरएस पिएँ।',
+        headline: 'सुबह 11 से शाम 5 तक अंदर रहें और हर घंटे पानी पिएँ।',
+        summary: 'टेस्ट सिमुलेशन: 37°C से ऊपर गर्मी बुज़ुर्गों और बच्चों के लिए खतरनाक है।',
+        spoken: 'टेस्ट गर्मी चेतावनी। खिड़कियाँ बंद रखें और हर घंटे पानी पिएँ।',
         steps: [
-          { id: 'h1', title: 'कमरे को ठंडा रखें', detail: 'धूप वाली खिड़कियाँ बंद रखें।', priority: 'now' as const, forWho: 'पूरा घर' },
+          { id: 'h1', title: 'धूप वाली खिड़कियाँ बंद करें', detail: 'शाम को सूरज ढलने के बाद ही हवा आने दें।', priority: 'now' as const, forWho: 'घर' },
           { id: 'h2', title: 'दादी को हर घंटे पानी दें', detail: 'प्यास न लगने पर भी थोड़ा पानी पिलाएँ।', priority: 'now' as const, forWho: 'दादी (74)' },
-          { id: 'h3', title: 'दोपहर में बाहर न निकलें', detail: 'बच्चे और मिलो को छाया में रखें।', priority: 'soon' as const, forWho: 'बच्चा व पालतू' },
+          { id: 'h3', title: 'दोपहर में बाहर न जाएँ', detail: 'गर्म सड़क पर कुत्ते को न घुमाएँ।', priority: 'soon' as const, forWho: 'बच्चा व पालतू' },
         ],
       },
       de: {
-        headline: 'Zwischen 11–17 Uhr drinnen bleiben und stündlich trinken.',
-        summary: 'TESTSIMULATION: Über 37°C stellen ein Risiko für Ältere, Kinder und Haustiere dar.',
-        spoken: 'Test-Hitzewarnung. Räume abdunkeln, regelmäßig Wasser trinken und Oma alle zwei Stunden fragen.',
+        headline: 'Zwischen 11 und 17 Uhr drinnen bleiben und viel trinken.',
+        summary: 'TESTSIMULATION: Uber 37 C ist riskant fur Altere, Kinder und Haustiere.',
+        spoken: 'Test-Hitzewarnung. Rollladen schliessen und jede Stunde Wasser trinken.',
         steps: [
-          { id: 'h1', title: 'Rollläden schließen', detail: 'Erst nach Sonnenuntergang stoßlüften.', priority: 'now' as const, forWho: 'Wohnung' },
-          { id: 'h2', title: 'Oma stündlich Wasser anbieten', detail: 'Durstgefühl lässt im Alter oft nach.', priority: 'now' as const, forWho: 'Dadi (74)' },
-          { id: 'h3', title: 'Kein Mittagsspaziergang', detail: 'Heißer Asphalt verletzt Hundepfoten.', priority: 'soon' as const, forWho: 'Kind & Hund' },
+          { id: 'h1', title: 'Sonnige Fenster abdunkeln', detail: 'Erst nach Sonnenuntergang luften.', priority: 'now' as const, forWho: 'Wohnung' },
+          { id: 'h2', title: 'Oma jede Stunde Wasser geben', detail: 'Auch ohne Durst regelmassig trinken.', priority: 'now' as const, forWho: 'Oma (74)' },
+          { id: 'h3', title: 'Mittagshitze draussen meiden', detail: 'Heisser Asphalt verletzt Hundepfoten.', priority: 'soon' as const, forWho: 'Kind und Hund' },
         ],
       },
     };
     return h[lang];
   }
 
-  // Default Flood Test Simulation
   const f = {
     en: {
-      headline: 'Water may reach your street tonight. Move medicine & documents upstairs.',
-      summary: 'TEST SIMULATION: Heavy rainfall is filling drains in Paderborn. Avoid basements and check on Grandma early.',
-      spoken: 'Test flood warning for Paderborn. Water may reach low streets tonight. Move medicine and important documents upstairs now, stay out of basements, and check on Grandma.',
+      headline: 'Water may reach low streets tonight. Move medicine and papers upstairs.',
+      summary: 'TEST SIMULATION: Heavy rain is filling drains in Paderborn. Stay out of basements.',
+      spoken: 'Test flood warning for Paderborn. Move medicine and important papers upstairs now. Stay out of basements and help Grandmother early.',
       steps: [
-        { id: 'f1', title: 'Move meds & IDs upstairs', detail: 'Place prescriptions, passports, and chargers in a waterproof bag.', priority: 'now' as const, forWho: 'Dadi & Household' },
-        { id: 'f2', title: 'Avoid basements & garages', detail: 'Water traps doors quickly and creates live electrical hazards.', priority: 'now' as const, forWho: 'Everyone' },
-        { id: 'f3', title: 'Help Grandma move early', detail: 'Do not wait until water enters the street to assist mobility.', priority: 'soon' as const, forWho: 'Dadi (74)' },
-        { id: 'f4', title: 'Keep water & pet gear by exit', detail: 'Prepare 27L sealed water, dry snacks, and Milo’s leash.', priority: 'prepare' as const, forWho: 'Aarav & Milo' },
+        { id: 'f1', title: 'Move medicine and papers upstairs', detail: 'Put prescriptions, IDs, and chargers in a waterproof bag on an upper floor.', priority: 'now' as const, forWho: 'Grandmother and household' },
+        { id: 'f2', title: 'Stay out of basements and garages', detail: 'Rising water jams doors and carries electrical risk.', priority: 'now' as const, forWho: 'Everyone' },
+        { id: 'f3', title: 'Help Grandmother early', detail: 'Do not wait until water reaches the street to move her safely.', priority: 'soon' as const, forWho: 'Grandmother (74)' },
+        { id: 'f4', title: 'Set water and pet gear by the door', detail: 'Keep 27 L water, snacks, and the dog leash ready.', priority: 'prepare' as const, forWho: 'Child and dog' },
       ],
     },
     hi: {
-      headline: 'आज रात सड़क पर पानी भर सकता है। दवाइयाँ और कागज़ात ऊपर रखें।',
-      summary: 'टेस्ट सिमुलेशन: भारी बारिश से नालियाँ भर रही हैं। बेसमेंट से दूर रहें और दादी की पहले मदद करें।',
-      spoken: 'पडरबॉर्न के लिए टेस्ट बाढ़ चेतावनी। आज रात पानी आ सकता है। दवाइयाँ और ज़रूरी कागज़ात अभी ऊपर रखें और बेसमेंट में न जाएँ।',
+      headline: 'आज रात सड़क पर पानी आ सकता है। दवाइयाँ और कागज़ात ऊपर रखें।',
+      summary: 'टेस्ट सिमुलेशन: भारी बारिश से नालियाँ भर रही हैं। बेसमेंट से दूर रहें।',
+      spoken: 'पडरबॉर्न के लिए टेस्ट बाढ़ चेतावनी। दवाइयाँ और कागज़ात ऊपर रखें, बेसमेंट में न जाएँ, और दादी की पहले मदद करें।',
       steps: [
-        { id: 'f1', title: 'दवाइयाँ और कागज़ात ऊपर रखें', detail: 'पासपोर्ट, बीमे के कागज़ और दवाइयाँ वाटरप्रूफ बैग में रखें।', priority: 'now' as const, forWho: 'दादी व परिवार' },
-        { id: 'f2', title: 'बेसमेंट से दूर रहें', detail: 'पानी भरने पर करंट का ख़तरा रहता है।', priority: 'now' as const, forWho: 'सभी सदस्य' },
+        { id: 'f1', title: 'दवाइयाँ और कागज़ात ऊपर रखें', detail: 'वाटरप्रूफ बैग में पहचान पत्र, दवाई और चार्जर ऊपरी मंज़िल पर रखें।', priority: 'now' as const, forWho: 'दादी व परिवार' },
+        { id: 'f2', title: 'बेसमेंट से दूर रहें', detail: 'पानी भरने पर करंट और दरवाज़ा बंद होने का खतरा रहता है।', priority: 'now' as const, forWho: 'सभी' },
         { id: 'f3', title: 'दादी को पहले सुरक्षित करें', detail: 'सड़क पर पानी आने का इंतज़ार न करें।', priority: 'soon' as const, forWho: 'दादी (74)' },
-        { id: 'f4', title: 'पानी व पेट सामान तैयार रखें', detail: '27 लीटर पानी और मिलो का पट्टा दरवाज़े के पास रखें।', priority: 'prepare' as const, forWho: 'आरव व मिलो' },
+        { id: 'f4', title: 'पानी व पालतू सामान दरवाज़े पर रखें', detail: '27 लीटर पानी और कुत्ते का पट्टा तैयार रखें।', priority: 'prepare' as const, forWho: 'बच्चा व पालतू' },
       ],
     },
     de: {
-      headline: 'Wasser könnte die Straße erreichen. Medikamente nach oben bringen.',
-      summary: 'TESTSIMULATION: Starkregen füllt die Kanäle. Keller meiden und Oma frühzeitig unterstützen.',
-      spoken: 'Test-Hochwasserwarnung für Paderborn. Bringen Sie Medikamente und Ausweise sofort nach oben und meiden Sie Keller.',
+      headline: 'Wasser konnte heute Nacht tiefe Strassen erreichen. Medikamente nach oben.',
+      summary: 'TESTSIMULATION: Starkregen fullt die Kanale in Paderborn. Keller meiden.',
+      spoken: 'Test-Hochwasserwarnung fur Paderborn. Medikamente und Ausweise nach oben bringen und Keller meiden.',
       steps: [
-        { id: 'f1', title: 'Medikamente & Ausweise sichern', detail: 'Alles wasserdicht in ein oberes Stockwerk legen.', priority: 'now' as const, forWho: 'Dadi & Haushalt' },
-        { id: 'f2', title: 'Keller & Tiefgaragen meiden', detail: 'Stromschlaggefahr und blockierte Türen bei Rückstau.', priority: 'now' as const, forWho: 'Alle' },
-        { id: 'f3', title: 'Oma frühzeitig begleiten', detail: 'Nicht warten, bis Wasser auf der Straße steht.', priority: 'soon' as const, forWho: 'Dadi (74)' },
-        { id: 'f4', title: 'Notvorrat an der Tür bereitstellen', detail: '27 L Trinkwasser, Snacks und Milos Leine packen.', priority: 'prepare' as const, forWho: 'Aarav & Milo' },
+        { id: 'f1', title: 'Medikamente und Ausweise sichern', detail: 'Alles wasserdicht in ein oberes Stockwerk legen.', priority: 'now' as const, forWho: 'Oma und Haushalt' },
+        { id: 'f2', title: 'Keller und Tiefgaragen meiden', detail: 'Steigendes Wasser blockiert Turen und fuhrt Strom.', priority: 'now' as const, forWho: 'Alle' },
+        { id: 'f3', title: 'Oma fruhzeitig helfen', detail: 'Nicht warten, bis Wasser auf der Strasse steht.', priority: 'soon' as const, forWho: 'Oma (74)' },
+        { id: 'f4', title: 'Wasser und Leine griffbereit legen', detail: '27 L Trinkwasser, Snacks und Hundeleine packen.', priority: 'prepare' as const, forWho: 'Kind und Hund' },
       ],
     },
   };
