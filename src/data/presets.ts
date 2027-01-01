@@ -1,5 +1,94 @@
 import { ActionStep, AlertMode, HouseholdMember, Language, LiveDwdAlert, Shelter, SupplyItem } from '../lib/types';
 
+export interface RegionPreset {
+  id: string;
+  name: string;
+  shortName: string;
+  countryCode: string;
+  lat: number;
+  lon: number;
+  primaryEmergency: string;
+  sourceLabel: string;
+  emergencyNumbers: { label: string; number: string; note: string }[];
+}
+
+export const REGION_PRESETS: RegionPreset[] = [
+  {
+    id: 'us-la',
+    name: 'Los Angeles, USA',
+    shortName: 'Los Angeles, US',
+    countryCode: 'US',
+    lat: 34.0522,
+    lon: -118.2437,
+    primaryEmergency: '911',
+    sourceLabel: 'US National Weather Service',
+    emergencyNumbers: [
+      { label: 'Fire, rescue and police', number: '911', note: 'US-wide emergency' },
+      { label: 'Crisis lifeline', number: '988', note: '24/7 mental health support' },
+      { label: 'City services', number: '311', note: 'Local shelters and non-emergency' },
+    ],
+  },
+  {
+    id: 'us-nyc',
+    name: 'New York, USA',
+    shortName: 'New York, US',
+    countryCode: 'US',
+    lat: 40.7128,
+    lon: -74.006,
+    primaryEmergency: '911',
+    sourceLabel: 'US National Weather Service',
+    emergencyNumbers: [
+      { label: 'Fire, rescue and police', number: '911', note: 'US-wide emergency' },
+      { label: 'Crisis lifeline', number: '988', note: '24/7 mental health support' },
+      { label: 'NYC services', number: '311', note: 'Local shelters and non-emergency' },
+    ],
+  },
+  {
+    id: 'de-pb',
+    name: 'Paderborn, Germany',
+    shortName: 'Paderborn, DE',
+    countryCode: 'DE',
+    lat: 51.7189,
+    lon: 8.7575,
+    primaryEmergency: '112',
+    sourceLabel: 'DWD (BrightSky API)',
+    emergencyNumbers: [
+      { label: 'Fire, rescue and medical', number: '112', note: 'EU-wide emergency' },
+      { label: 'Police', number: '110', note: 'Immediate police help' },
+      { label: 'Medical on-call', number: '116117', note: 'Urgent non-emergency care' },
+    ],
+  },
+  {
+    id: 'in-mum',
+    name: 'Mumbai, India',
+    shortName: 'Mumbai, IN',
+    countryCode: 'IN',
+    lat: 19.076,
+    lon: 72.8777,
+    primaryEmergency: '112',
+    sourceLabel: 'UN/EC GDACS + USGS',
+    emergencyNumbers: [
+      { label: 'National emergency', number: '112', note: 'India-wide emergency' },
+      { label: 'Police', number: '100', note: 'Immediate police help' },
+      { label: 'Ambulance', number: '108', note: 'Emergency medical response' },
+    ],
+  },
+  {
+    id: 'jp-tyo',
+    name: 'Tokyo, Japan',
+    shortName: 'Tokyo, JP',
+    countryCode: 'JP',
+    lat: 35.6762,
+    lon: 139.6503,
+    primaryEmergency: '119',
+    sourceLabel: 'UN/EC GDACS + USGS',
+    emergencyNumbers: [
+      { label: 'Fire and ambulance', number: '119', note: 'Japan emergency medical/fire' },
+      { label: 'Police', number: '110', note: 'Immediate police help' },
+    ],
+  },
+];
+
 export const PADERBORN = {
   name: 'Paderborn, Germany',
   shortName: 'Paderborn',

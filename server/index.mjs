@@ -5,8 +5,21 @@ import { GoogleGenAI } from '@google/genai';
 
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
-const TEXT_MODEL = 'gemini-helium';
+const TEXT_MODEL = 'gemini-3.5-flash-lite';
 const TTS_MODEL = 'gemini-3.8-flash-tts';
+const FAST_GEN_CONFIG = { thinking_level: 'minimal' };
+const NWS_HEADERS = {
+  'User-Agent': 'ClearAlertGlobal/2.0 (hackathon-demo@clearalert.local)',
+  Accept: 'application/geo+json',
+};
+
+function isUSCoords(lat, lon) {
+  return lat >= 18 && lat <= 72 && lon >= -180 && lon <= -64;
+}
+
+function isGermanyCoords(lat, lon) {
+  return lat >= 47 && lat <= 55.5 && lon >= 5.5 && lon <= 15.5;
+}
 
 app.use(cors());
 app.use(express.json({ limit: '12mb' }));
@@ -16,6 +29,9 @@ const MAPS_KEY = (process.env.GOOGLE_MAPS_API_KEY || '').trim();
 const hasGeminiKey = GEMINI_KEY.length > 10;
 const hasMapsKey = MAPS_KEY.length > 10;
 const ai = hasGeminiKey ? new GoogleGenAI({ apiKey: GEMINI_KEY }) : null;
+const aiBeta = hasGeminiKey
+  ? new GoogleGenAI({ apiKey: GEMINI_KEY, httpOptions: { apiVersion: 'v1beta' } })
+  : null;
 
 const PADERBORN_SHELTERS = [
   {
@@ -120,38 +136,152 @@ app.get('/api/official-alerts', async (req, res) => {
   const lon = Number(req.query.lon ?? 8.7575);
 
   try {
-    const resp = await fetch(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`, {
-      signal: AbortSignal.timeout(5500),
-    });
-    if (!resp.ok) {
-      return res.status(502).json({ error: 'DWD BrightSky returned non-OK status', alerts: [] });
+    // 1. United States: Official NOAA / National Weather Service API (free, no key)
+    if (isUSCoords(lat, lon)) {
+      const resp = await fetch(`https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`, {
+        headers: NWS_HEADERS,
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!resp.ok) {
+        return res.status(502).json({ error: 'US NWS alert feed returned non-OK status', alerts: [] });
+      }
+      const data = await resp.json();
+      const alerts = (data.features || []).slice(0, 8).map((f) => {
+        const p = f.properties || {};
+        return {
+          id: String(f.id || p.id || Math.random()),
+          eventEn: p.event || 'NWS Weather Alert',
+          eventDe: p.event || 'NWS Wetterwarnung',
+          headlineEn: p.headline || p.event || 'Official US NWS warning',
+          headlineDe: p.headline || p.event || 'Amtliche US-NWS-Warnung',
+          descriptionEn: p.description || '',
+          descriptionDe: p.description || '',
+          instructionEn: p.instruction || '',
+          instructionDe: p.instruction || '',
+          severity: String(p.severity || 'moderate').toLowerCase(),
+          urgency: String(p.urgency || 'expected').toLowerCase(),
+          onset: p.onset || p.effective || new Date().toISOString(),
+          expires: p.expires || new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+          status: String(p.status || 'actual').toLowerCase(),
+        };
+      });
+      return res.json({
+        source: 'US National Weather Service (api.weather.gov)',
+        region: 'US',
+        location: data.features?.[0]?.properties?.areaDesc || `${lat.toFixed(2)}, ${lon.toFixed(2)}`,
+        fetchedAt: new Date().toISOString(),
+        alerts,
+      });
     }
-    const data = await resp.json();
-    const alerts = (data.alerts || []).map((a) => ({
-      id: String(a.id || a.alert_id),
-      eventEn: a.event_en || a.event_de || 'Official weather warning',
-      eventDe: a.event_de || a.event_en || 'Amtliche Warnung',
-      headlineEn: a.headline_en || a.headline_de || 'Official DWD warning',
-      headlineDe: a.headline_de || a.headline_en || 'Amtliche Warnung',
-      descriptionEn: a.description_en || a.description_de || '',
-      descriptionDe: a.description_de || a.description_en || '',
-      instructionEn: a.instruction_en || a.instruction_de || '',
-      instructionDe: a.instruction_de || a.instruction_en || '',
-      severity: a.severity || 'minor',
-      urgency: a.urgency || 'expected',
-      onset: a.onset || a.effective || new Date().toISOString(),
-      expires: a.expires || new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
-      status: a.status || 'actual',
-    }));
+
+    // 2. Germany: Official DWD / BBK NINA alerts via BrightSky
+    if (isGermanyCoords(lat, lon)) {
+      const resp = await fetch(`https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`, {
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!resp.ok) {
+        return res.status(502).json({ error: 'DWD BrightSky returned non-OK status', alerts: [] });
+      }
+      const data = await resp.json();
+      const alerts = (data.alerts || []).map((a) => ({
+        id: String(a.id || a.alert_id),
+        eventEn: a.event_en || a.event_de || 'Official weather warning',
+        eventDe: a.event_de || a.event_en || 'Amtliche Warnung',
+        headlineEn: a.headline_en || a.headline_de || 'Official DWD warning',
+        headlineDe: a.headline_de || a.headline_en || 'Amtliche Warnung',
+        descriptionEn: a.description_en || a.description_de || '',
+        descriptionDe: a.description_de || a.description_en || '',
+        instructionEn: a.instruction_en || a.instruction_de || '',
+        instructionDe: a.instruction_de || a.instruction_en || '',
+        severity: a.severity || 'minor',
+        urgency: a.urgency || 'expected',
+        onset: a.onset || a.effective || new Date().toISOString(),
+        expires: a.expires || new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+        status: a.status || 'actual',
+      }));
+
+      return res.json({
+        source: 'DWD (BrightSky API)',
+        region: 'DE',
+        location: data.location?.name || 'Stadt Paderborn',
+        fetchedAt: new Date().toISOString(),
+        alerts,
+      });
+    }
+
+    // 3. Rest of World: UN/EC GDACS + USGS Earthquakes nearby
+    const startTime = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const [gdacsRes, usgsRes] = await Promise.allSettled([
+      fetch('https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=EQ;FL;TC;WF;VO&limit=10', {
+        signal: AbortSignal.timeout(5500),
+      }).then((r) => (r.ok ? r.json() : null)),
+      fetch(`https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=${encodeURIComponent(startTime)}&minmagnitude=4.0&latitude=${lat}&longitude=${lon}&maxradiuskm=800&orderby=time&limit=5`, {
+        signal: AbortSignal.timeout(5500),
+      }).then((r) => (r.ok ? r.json() : null)),
+    ]);
+
+    const alerts = [];
+    const gdacsFeatures = gdacsRes.status === 'fulfilled' ? gdacsRes.value?.features || [] : [];
+    for (const f of gdacsFeatures) {
+      const coords = f.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        const dist = haversineKm(lat, lon, coords[1], coords[0]);
+        if (dist <= 900) {
+          const p = f.properties || {};
+          const level = String(p.alertlevel || 'Green').toLowerCase();
+          alerts.push({
+            id: `gdacs-${p.eventid || Math.random()}`,
+            eventEn: p.name || p.eventtype || 'Global disaster alert',
+            eventDe: p.name || p.eventtype || 'Globale Katastrophenwarnung',
+            headlineEn: `${p.name || 'GDACS Alert'} (${p.alertlevel || 'Info'})`,
+            headlineDe: `${p.name || 'GDACS Warnung'} (${p.alertlevel || 'Info'})`,
+            descriptionEn: `${p.htmldescription || p.description || p.name || ''} (${Math.round(dist)} km away)`.replace(/<[^>]+>/g, ''),
+            descriptionDe: `${p.htmldescription || p.description || p.name || ''} (${Math.round(dist)} km entfernt)`.replace(/<[^>]+>/g, ''),
+            instructionEn: 'Monitor local civil defense guidance and keep emergency contacts ready.',
+            instructionDe: 'Lokale Behördenhinweise beachten und Notfallkontakte bereithalten.',
+            severity: level === 'red' ? 'severe' : level === 'orange' ? 'moderate' : 'minor',
+            urgency: level === 'red' ? 'immediate' : 'expected',
+            onset: p.fromdate || new Date().toISOString(),
+            expires: p.todate || new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString(),
+            status: 'actual',
+          });
+        }
+      }
+    }
+
+    const eqFeatures = usgsRes.status === 'fulfilled' ? usgsRes.value?.features || [] : [];
+    for (const q of eqFeatures.slice(0, 3)) {
+      const p = q.properties || {};
+      const qLat = q.geometry?.coordinates?.[1] ?? lat;
+      const qLon = q.geometry?.coordinates?.[0] ?? lon;
+      const dist = Math.round(haversineKm(lat, lon, qLat, qLon));
+      alerts.push({
+        id: `usgs-${q.id}`,
+        eventEn: `M${Number(p.mag || 0).toFixed(1)} Earthquake`,
+        eventDe: `Erdbeben M${Number(p.mag || 0).toFixed(1)}`,
+        headlineEn: `M${Number(p.mag || 0).toFixed(1)} earthquake ${dist} km away (${p.place || 'region'})`,
+        headlineDe: `Erdbeben M${Number(p.mag || 0).toFixed(1)} in ${dist} km (${p.place || 'Region'})`,
+        descriptionEn: `Reported by USGS at ${p.place || 'nearby area'}. Distance: ${dist} km.`,
+        descriptionDe: `Gemeldet von USGS: ${p.place || 'Umgebung'}. Entfernung: ${dist} km.`,
+        instructionEn: 'Inspect structures for damage and expect possible aftershocks.',
+        instructionDe: 'Gebäude auf Schäden prüfen und auf Nachbeben achten.',
+        severity: (p.mag || 0) >= 5.5 ? 'severe' : 'moderate',
+        urgency: 'expected',
+        onset: p.time ? new Date(p.time).toISOString() : new Date().toISOString(),
+        expires: new Date(Date.now() + 4 * 60 * 60 * 1000).toISOString(),
+        status: 'actual',
+      });
+    }
 
     res.json({
-      source: 'DWD (BrightSky API)',
-      location: data.location?.name || 'Stadt Paderborn',
+      source: 'Global (UN/EC GDACS + USGS)',
+      region: 'GLOBAL',
+      location: `${lat.toFixed(2)}, ${lon.toFixed(2)}`,
       fetchedAt: new Date().toISOString(),
       alerts,
     });
   } catch (err) {
-    res.status(502).json({ error: 'Could not reach DWD alert feed', detail: String(err), alerts: [] });
+    res.status(502).json({ error: 'Could not reach official alert feed', detail: String(err), alerts: [] });
   }
 });
 
@@ -424,26 +554,59 @@ app.post('/api/route', async (req, res) => {
 
 app.get('/api/global-events', async (_req, res) => {
   try {
-    const resp = await fetch('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=6', {
-      signal: AbortSignal.timeout(5500),
-    });
-    if (!resp.ok) return res.status(502).json({ error: 'NASA EONET unavailable', events: [] });
-    const data = await resp.json();
-    const events = (data.events || []).map((e) => ({
-      id: e.id,
-      title: e.title,
-      category: e.categories?.[0]?.title || 'Event',
-      date: e.geometry?.[0]?.date || null,
-      link: e.link || 'https://eonet.gsfc.nasa.gov/',
-    }));
-    res.json({ source: 'NASA EONET v3', events });
+    const [eonetRes, gdacsRes] = await Promise.allSettled([
+      fetch('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=6', {
+        signal: AbortSignal.timeout(5500),
+      }).then((r) => (r.ok ? r.json() : null)),
+      fetch('https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=EQ;FL;TC;WF;VO&limit=6', {
+        signal: AbortSignal.timeout(5500),
+      }).then((r) => (r.ok ? r.json() : null)),
+    ]);
+
+    const events = [];
+    const gdacs = gdacsRes.status === 'fulfilled' ? gdacsRes.value?.features || [] : [];
+    for (const f of gdacs.slice(0, 6)) {
+      const p = f.properties || {};
+      events.push({
+        id: `gdacs-${p.eventid || Math.random()}`,
+        title: `${p.name || 'Global event'} (${p.alertlevel || 'Info'})`,
+        category: p.eventtype || 'GDACS',
+        date: p.fromdate || null,
+        link: p.url?.report || 'https://www.gdacs.org/',
+        source: 'UN/EC GDACS',
+      });
+    }
+    const eonet = eonetRes.status === 'fulfilled' ? eonetRes.value?.events || [] : [];
+    for (const e of eonet.slice(0, 6)) {
+      events.push({
+        id: e.id,
+        title: e.title,
+        category: e.categories?.[0]?.title || 'Event',
+        date: e.geometry?.[0]?.date || null,
+        link: e.link || 'https://eonet.gsfc.nasa.gov/',
+        source: 'NASA EONET v3',
+      });
+    }
+    res.json({ source: 'UN/EC GDACS + NASA EONET v3', events });
   } catch (err) {
-    res.status(502).json({ error: 'Could not reach NASA EONET', detail: String(err), events: [] });
+    res.status(502).json({ error: 'Could not reach global event feeds', detail: String(err), events: [] });
   }
 });
 
 app.post('/api/translate-alert', async (req, res) => {
-  const { alertText, title, source, isTest, household, language } = req.body || {};
+  const body = req.body || {};
+  const alertText =
+    body.alertText ||
+    body.alert?.officialText ||
+    body.alert?.description ||
+    body.alert?.text ||
+    body.alert?.body ||
+    body.alert?.headline;
+  const title = body.title || body.alert?.title || 'Official warning';
+  const source = body.source || body.alert?.source || 'Official source';
+  const isTest = body.isTest ?? body.alert?.isTest ?? false;
+  const household = body.household || body.profile || {};
+  const language = body.language || 'en';
   if (!alertText) return res.status(400).json({ error: 'Missing alertText.' });
   const langLabel = language === 'hi' ? 'Hindi (Devanagari script)' : language === 'de' ? 'German' : 'English';
 
@@ -480,11 +643,12 @@ Return JSON only:
     const response = await ai.interactions.create({
       model: TEXT_MODEL,
       input: prompt,
+      generation_config: FAST_GEN_CONFIG,
       response_format: { type: 'text', mime_type: 'application/json' },
     });
     const parsed = safeJsonParse(response.output_text);
     if (!parsed?.steps) return res.status(502).json({ error: 'Server received an invalid response format.' });
-    res.json({ configured: true, model: TEXT_MODEL, result: parsed });
+    res.json({ configured: true, mode: 'live-gemini', model: TEXT_MODEL, result: parsed });
   } catch (err) {
     res.status(502).json({ error: 'Could not translate alert right now.', detail: String(err) });
   }
@@ -521,6 +685,7 @@ app.post('/api/ask-alert', async (req, res) => {
       const cleanAudio = String(audioBase64).replace(/^data:[^;]+;base64,/, '');
       const txResp = await ai.interactions.create({
         model: TEXT_MODEL,
+        generation_config: FAST_GEN_CONFIG,
         input: [
           { type: 'audio', mime_type: audioMimeType || 'audio/mp4', data: cleanAudio },
           { type: 'text', text: 'Transcribe this short spoken question verbatim. Return plain text only.' },
@@ -546,6 +711,7 @@ Return JSON only:
     const response = await ai.interactions.create({
       model: TEXT_MODEL,
       input: prompt,
+      generation_config: FAST_GEN_CONFIG,
       response_format: { type: 'text', mime_type: 'application/json' },
     });
     const parsed = safeJsonParse(response.output_text);
@@ -580,6 +746,7 @@ app.post('/api/audit-stock-photo', async (req, res) => {
     const cleanB64 = String(imageBase64).replace(/^data:[^;]+;base64,/, '');
     const response = await ai.interactions.create({
       model: TEXT_MODEL,
+      generation_config: FAST_GEN_CONFIG,
       input: [
         { type: 'image', mime_type: mimeType || 'image/jpeg', data: cleanB64 },
         {
@@ -591,7 +758,7 @@ app.post('/api/audit-stock-photo', async (req, res) => {
     });
     const parsed = safeJsonParse(response.output_text);
     if (!parsed) return res.status(502).json({ error: 'Could not read photo check result.' });
-    res.json({ configured: true, model: TEXT_MODEL, result: parsed });
+    res.json({ configured: true, mode: 'live-gemini', model: TEXT_MODEL, result: parsed });
   } catch (err) {
     res.status(502).json({ error: 'Photo check failed.', detail: String(err) });
   }
@@ -605,15 +772,9 @@ app.post('/api/tts', async (req, res) => {
   }
 
   try {
-    const response = await ai.interactions.create({
+    const response = await aiBeta.interactions.create({
       model: TTS_MODEL,
-      input: [
-        {
-          type: 'text',
-          text,
-          annotations: [{ type: 'speech_metadata', style: 'calm, steady, clear speaker' }],
-        },
-      ],
+      input: text,
       response_modalities: ['audio'],
     });
     if (response.output_audio?.data) {
@@ -625,9 +786,10 @@ app.post('/api/tts', async (req, res) => {
         language,
       });
     }
-    res.json({ mode: 'device-speech' });
-  } catch {
-    res.json({ mode: 'device-speech' });
+    res.json({ mode: 'device-speech', reason: 'No audio returned by model.' });
+  } catch (err) {
+    console.error('TTS error:', err instanceof Error ? err.message : String(err));
+    res.json({ mode: 'device-speech', reason: err instanceof Error ? err.message : String(err) });
   }
 });
 

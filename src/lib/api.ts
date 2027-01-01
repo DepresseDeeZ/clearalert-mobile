@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { CachedAlertSnapshot, LiveDwdAlert, LiveHazardData, Shelter } from './types';
-import { FALLBACK_SHELTERS, PADERBORN } from '../data/presets';
+import { FALLBACK_SHELTERS, PADERBORN, RegionPreset } from '../data/presets';
 
 const CACHE_ALERTS = '@clearalert_cache_alerts_v2';
 const CACHE_HAZARDS = '@clearalert_cache_hazards_v2';
@@ -57,17 +57,81 @@ export async function loadCachedShelters(): Promise<{ source: string; shelters: 
   }
 }
 
-export async function fetchLiveDwdAlerts(): Promise<{
+export async function fetchLiveDwdAlerts(region?: RegionPreset): Promise<{
   snapshot: CachedAlertSnapshot;
   offline: boolean;
 }> {
+  const lat = region?.lat ?? PADERBORN.lat;
+  const lon = region?.lon ?? PADERBORN.lon;
+  const regionName = region?.shortName ?? PADERBORN.shortName;
+
+  // 1. Primary: Unified global server endpoint (US NWS, DE DWD, Global GDACS + USGS)
   try {
     const resp = await fetchWithTimeout(
-      `https://api.brightsky.dev/alerts?lat=${PADERBORN.lat}&lon=${PADERBORN.lon}`,
+      `${getApiBase()}/api/official-alerts?lat=${lat}&lon=${lon}`,
+      {},
+      6500
+    );
+    if (resp.ok) {
+      const data = await resp.json();
+      const snapshot: CachedAlertSnapshot = {
+        source: data.source || region?.sourceLabel || 'Official alert feed',
+        location: data.location || regionName,
+        fetchedAt: data.fetchedAt || new Date().toISOString(),
+        alerts: Array.isArray(data.alerts) ? data.alerts : [],
+      };
+      await AsyncStorage.setItem(CACHE_ALERTS, JSON.stringify(snapshot)).catch(() => {});
+      return { snapshot, offline: false };
+    }
+  } catch {
+    // try direct public fallback below
+  }
+
+  // 2. Direct fallback (zero backend needed): DWD for DE, NWS for US
+  try {
+    if (region?.countryCode === 'US') {
+      const resp = await fetchWithTimeout(
+        `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`,
+        { headers: { 'User-Agent': 'ClearAlertGlobal/2.0', Accept: 'application/geo+json' } },
+        5500
+      );
+      if (!resp.ok) throw new Error('NWS feed unavailable');
+      const data = await resp.json();
+      const alerts: LiveDwdAlert[] = (data.features || []).slice(0, 8).map((f: any) => {
+        const p = f.properties || {};
+        return {
+          id: String(f.id || p.id),
+          eventEn: p.event || 'NWS Weather Alert',
+          eventDe: p.event || 'NWS Wetterwarnung',
+          headlineEn: p.headline || p.event || 'Official US NWS warning',
+          headlineDe: p.headline || p.event || 'Amtliche US-NWS-Warnung',
+          descriptionEn: p.description || '',
+          descriptionDe: p.description || '',
+          instructionEn: p.instruction || '',
+          instructionDe: p.instruction || '',
+          severity: String(p.severity || 'moderate').toLowerCase(),
+          urgency: String(p.urgency || 'expected').toLowerCase(),
+          onset: p.onset || p.effective || new Date().toISOString(),
+          expires: p.expires || new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+          status: String(p.status || 'actual').toLowerCase(),
+        };
+      });
+      const snapshot: CachedAlertSnapshot = {
+        source: 'US National Weather Service',
+        location: regionName,
+        fetchedAt: new Date().toISOString(),
+        alerts,
+      };
+      await AsyncStorage.setItem(CACHE_ALERTS, JSON.stringify(snapshot)).catch(() => {});
+      return { snapshot, offline: false };
+    }
+
+    const resp = await fetchWithTimeout(
+      `https://api.brightsky.dev/alerts?lat=${lat}&lon=${lon}`,
       {},
       5500
     );
-    if (!resp.ok) throw new Error('DWD feed unavailable');
+    if (!resp.ok) throw new Error('Official feed unavailable');
     const data = await resp.json();
     const alerts: LiveDwdAlert[] = (data.alerts || []).map((a: any) => ({
       id: String(a.id || a.alert_id),
@@ -87,7 +151,7 @@ export async function fetchLiveDwdAlerts(): Promise<{
     }));
     const snapshot: CachedAlertSnapshot = {
       source: 'DWD (BrightSky API)',
-      location: data.location?.name || 'Stadt Paderborn',
+      location: data.location?.name || regionName,
       fetchedAt: new Date().toISOString(),
       alerts,
     };
@@ -99,7 +163,7 @@ export async function fetchLiveDwdAlerts(): Promise<{
     return {
       snapshot: {
         source: 'Offline',
-        location: 'Paderborn',
+        location: regionName,
         fetchedAt: '',
         alerts: [],
       },
@@ -108,10 +172,12 @@ export async function fetchLiveDwdAlerts(): Promise<{
   }
 }
 
-export async function fetchLiveHazards(): Promise<{ data: LiveHazardData | null; offline: boolean }> {
+export async function fetchLiveHazards(region?: RegionPreset): Promise<{ data: LiveHazardData | null; offline: boolean }> {
+  const lat = region?.lat ?? PADERBORN.lat;
+  const lon = region?.lon ?? PADERBORN.lon;
   try {
     const resp = await fetchWithTimeout(
-      `${getApiBase()}/api/live-hazards?lat=${PADERBORN.lat}&lon=${PADERBORN.lon}`,
+      `${getApiBase()}/api/live-hazards?lat=${lat}&lon=${lon}`,
       {},
       5500
     );
@@ -127,8 +193,8 @@ export async function fetchLiveHazards(): Promise<{ data: LiveHazardData | null;
   }
 
   try {
-    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${PADERBORN.lat}&longitude=${PADERBORN.lon}&past_days=5&forecast_days=3&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m&daily=precipitation_sum&timezone=auto`;
-    const floodUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${PADERBORN.lat}&longitude=${PADERBORN.lon}&daily=river_discharge,river_discharge_mean&forecast_days=7`;
+    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&past_days=5&forecast_days=3&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m&daily=precipitation_sum&timezone=auto`;
+    const floodUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${lat}&longitude=${lon}&daily=river_discharge,river_discharge_mean&forecast_days=7`;
     const [wRes, fRes] = await Promise.allSettled([
       fetchWithTimeout(weatherUrl, {}, 5000).then((r) => (r.ok ? r.json() : null)),
       fetchWithTimeout(floodUrl, {}, 5000).then((r) => (r.ok ? r.json() : null)),
@@ -198,10 +264,12 @@ export async function fetchLiveHazards(): Promise<{ data: LiveHazardData | null;
   }
 }
 
-export async function fetchShelters(): Promise<{ source: string; shelters: Shelter[] }> {
+export async function fetchShelters(region?: RegionPreset): Promise<{ source: string; shelters: Shelter[] }> {
+  const lat = region?.lat ?? PADERBORN.lat;
+  const lon = region?.lon ?? PADERBORN.lon;
   try {
     const resp = await fetchWithTimeout(
-      `${getApiBase()}/api/shelters?lat=${PADERBORN.lat}&lon=${PADERBORN.lon}`,
+      `${getApiBase()}/api/shelters?lat=${lat}&lon=${lon}`,
       {},
       5500
     );
@@ -258,6 +326,36 @@ export async function askAboutAlert(payload: {
       ok: false,
       answer: "I can't reach the server right now. Read the official alert text and follow local emergency instructions.",
     };
+  }
+}
+
+export async function fetchGeminiVoiceAudio(
+  text: string,
+  language: string
+): Promise<{ ok: boolean; mimeType?: string; audioBase64?: string; model?: string }> {
+  try {
+    const resp = await fetchWithTimeout(
+      `${getApiBase()}/api/tts`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, language }),
+      },
+      12000
+    );
+    if (!resp.ok) return { ok: false };
+    const data = await resp.json();
+    if (data.mode === 'live-tts' && data.audioBase64) {
+      return {
+        ok: true,
+        mimeType: data.mimeType || 'audio/wav',
+        audioBase64: data.audioBase64,
+        model: data.model,
+      };
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
   }
 }
 

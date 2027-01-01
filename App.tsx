@@ -24,7 +24,7 @@ import {
   loadCachedHazards,
   loadCachedShelters,
 } from './src/lib/api';
-import { FALLBACK_SHELTERS, getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES } from './src/data/presets';
+import { FALLBACK_SHELTERS, getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES, REGION_PRESETS } from './src/data/presets';
 import { COPY } from './src/lib/i18n';
 import { AppearancePref, RADIUS, resolvePalette, SPACE, ThemeProvider } from './src/lib/theme';
 import { ScalePressable } from './src/components/ScalePressable';
@@ -49,13 +49,19 @@ export default function App() {
 
   const [tab, setTab] = useState<TabId>('now');
   const [language, setLanguage] = useState<Language>('en');
+  const [regionId, setRegionId] = useState<string>('us-la');
   const [mode, setMode] = useState<AlertMode>('live');
-  const [familyCode] = useState('PB-4829');
+  const [familyCode] = useState('CA-4829');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
+  const region = useMemo(
+    () => REGION_PRESETS.find((r) => r.id === regionId) || REGION_PRESETS[0],
+    [regionId]
+  );
+
   const [alertSnapshot, setAlertSnapshot] = useState<CachedAlertSnapshot>({
-    source: 'DWD (BrightSky API)',
-    location: 'Stadt Paderborn',
+    source: 'US National Weather Service',
+    location: 'Los Angeles, US',
     fetchedAt: '',
     alerts: [],
   });
@@ -92,12 +98,12 @@ export default function App() {
   );
   const t = COPY[language];
 
-  const refreshAll = useCallback(async () => {
+  const refreshAll = useCallback(async (targetRegion = region) => {
     setRefreshing(true);
     const [dwdRes, hazRes, shRes] = await Promise.all([
-      fetchLiveDwdAlerts(),
-      fetchLiveHazards(),
-      fetchShelters(),
+      fetchLiveDwdAlerts(targetRegion),
+      fetchLiveHazards(targetRegion),
+      fetchShelters(targetRegion),
     ]);
     setAlertSnapshot(dwdRes.snapshot);
     setOffline(dwdRes.offline);
@@ -105,7 +111,16 @@ export default function App() {
     setShelters(shRes.shelters);
     setShelterSource(shRes.source);
     setRefreshing(false);
-  }, []);
+  }, [region]);
+
+  const handleRegionChange = useCallback(
+    (nextId: string) => {
+      setRegionId(nextId);
+      const next = REGION_PRESETS.find((r) => r.id === nextId) || REGION_PRESETS[0];
+      refreshAll(next);
+    },
+    [refreshAll]
+  );
 
   useEffect(() => {
     (async () => {
@@ -119,6 +134,7 @@ export default function App() {
         try {
           const parsed = JSON.parse(savedRaw);
           if (parsed.language) setLanguage(parsed.language);
+          if (parsed.regionId) setRegionId(parsed.regionId);
           if (parsed.appearance) setAppearance(parsed.appearance);
           if (parsed.supplies) setSupplies(parsed.supplies);
           if (parsed.members) setMembers(parsed.members);
@@ -142,9 +158,9 @@ export default function App() {
     if (!hydrated) return;
     AsyncStorage.setItem(
       STATE_KEY,
-      JSON.stringify({ language, appearance, supplies, members, onboarded: !showWelcome })
+      JSON.stringify({ language, regionId, appearance, supplies, members, onboarded: !showWelcome })
     ).catch(() => {});
-  }, [language, appearance, supplies, members, showWelcome, hydrated]);
+  }, [language, regionId, appearance, supplies, members, showWelcome, hydrated]);
 
   const currentPlan = useMemo(
     () => getLocalizedPlan(mode, language, alertSnapshot.alerts[0] || null),
@@ -224,10 +240,10 @@ export default function App() {
 
           {/* Clean Apple navigation header */}
           <View style={styles.header}>
-            <View>
+            <ScalePressable onPress={() => setSettingsOpen(true)} haptic={false}>
               <Text style={[styles.brand, { color: palette.label }]}>{t.brand}</Text>
-              <Text style={[styles.city, { color: palette.labelSecondary }]}>{t.city}</Text>
-            </View>
+              <Text style={[styles.city, { color: palette.labelSecondary }]}>{region.shortName}</Text>
+            </ScalePressable>
 
             <View style={styles.headerRight}>
               <View style={[styles.langSwitch, { backgroundColor: palette.fill }]}>
@@ -272,9 +288,11 @@ export default function App() {
                 mode={mode}
                 onModeChange={setMode}
                 alertSnapshot={alertSnapshot}
+                hazards={hazards}
+                region={region}
                 offline={offline}
                 refreshing={refreshing}
-                onRefresh={refreshAll}
+                onRefresh={() => refreshAll(region)}
                 onOpenOfficial={(summary, rawText, title, source, isTest) =>
                   setOfficialOpen({ visible: true, summary, rawText, title, source, isTest })
                 }
@@ -375,6 +393,8 @@ export default function App() {
             onClose={() => setSettingsOpen(false)}
             language={language}
             onLanguageChange={setLanguage}
+            regionId={regionId}
+            onRegionChange={handleRegionChange}
             onShowWelcome={() => setShowWelcome(true)}
           />
 
@@ -396,6 +416,8 @@ export default function App() {
             shelters={shelters}
             source={shelterSource}
             language={language}
+            centerLat={region.lat}
+            centerLon={region.lon}
           />
 
           <AskVoiceSheet
@@ -411,7 +433,7 @@ export default function App() {
             visible={sensorsOpen}
             onClose={() => setSensorsOpen(false)}
             data={hazards}
-            onRefresh={refreshAll}
+            onRefresh={() => refreshAll(region)}
             loading={refreshing}
             language={language}
           />

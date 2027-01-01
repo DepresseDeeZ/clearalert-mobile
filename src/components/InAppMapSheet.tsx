@@ -1,15 +1,28 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
-import { Building2, Flame, MapPin, Shield } from 'lucide-react-native';
+import * as Location from 'expo-location';
+import {
+  AlertTriangle,
+  ArrowUp,
+  Building2,
+  CornerUpLeft,
+  CornerUpRight,
+  Flame,
+  LocateFixed,
+  Navigation,
+  Shield,
+  X,
+} from 'lucide-react-native';
 import { Language, Shelter } from '../lib/types';
 import { COPY } from '../lib/i18n';
 import { PADERBORN } from '../data/presets';
 import { getApiBase } from '../lib/api';
-import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
+import { decodePolyline } from '../lib/polyline';
+import { RADIUS, SPACE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
-import { RouteStepInfo, TurnByTurnRouteCard } from './ui/TurnByTurnRouteCard';
+import { RouteStepInfo } from './ui/TurnByTurnRouteCard';
 
 interface InAppMapSheetProps {
   visible: boolean;
@@ -17,18 +30,39 @@ interface InAppMapSheetProps {
   shelters: Shelter[];
   source: string;
   language: Language;
+  hazardNote?: string;
+  centerLat?: number;
+  centerLon?: number;
 }
 
+// Full-screen interactive map with live GPS location tracking, Google Routes API
+// turn-by-turn navigation, and clear hazard/avoidance zone overlay.
 export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
   visible,
   onClose,
   shelters,
   source,
   language,
+  hazardNote = 'Avoid basements, underpasses, and low streets.',
+  centerLat = PADERBORN.lat,
+  centerLon = PADERBORN.lon,
 }) => {
   const c = usePalette();
   const t = COPY[language];
+  const isDark = c.mode === 'dark';
+
+  const [userPos, setUserPos] = useState<{ lat: number; lon: number; live: boolean }>({
+    lat: centerLat,
+    lon: centerLon,
+    live: false,
+  });
+
+  useEffect(() => {
+    setUserPos((prev) => (prev.live ? prev : { lat: centerLat, lon: centerLon, live: false }));
+  }, [centerLat, centerLon]);
   const [selected, setSelected] = useState<Shelter | null>(shelters[0] || null);
+  const [navigating, setNavigating] = useState(false);
+  const [showList, setShowList] = useState(false);
   const [routeInfo, setRouteInfo] = useState<{
     distanceKm: number;
     durationMin: number;
@@ -36,19 +70,70 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
     encodedPolyline?: string | null;
     steps?: RouteStepInfo[];
   } | null>(null);
+  const watchSubRef = useRef<Location.LocationSubscription | null>(null);
 
   const activeShelter = selected || shelters[0] || null;
 
-  const selectShelter = async (s: Shelter) => {
-    setSelected(s);
+  // Request live GPS location when map opens; fall back cleanly to Paderborn if denied
+  useEffect(() => {
+    let mounted = true;
+    if (!visible) {
+      watchSubRef.current?.remove();
+      watchSubRef.current = null;
+      return;
+    }
+
+    (async () => {
+      try {
+        const perm = await Location.requestForegroundPermissionsAsync();
+        if (perm.status !== 'granted' || !mounted) return;
+        const current = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        if (mounted) {
+          setUserPos({
+            lat: current.coords.latitude,
+            lon: current.coords.longitude,
+            live: true,
+          });
+        }
+        watchSubRef.current = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.High,
+            distanceInterval: 10,
+            timeInterval: 5000,
+          },
+          (loc) => {
+            if (mounted) {
+              setUserPos({
+                lat: loc.coords.latitude,
+                lon: loc.coords.longitude,
+                live: true,
+              });
+            }
+          }
+        );
+      } catch {
+        // Keep Paderborn fallback anchor cleanly
+      }
+    })();
+
+    return () => {
+      mounted = false;
+      watchSubRef.current?.remove();
+      watchSubRef.current = null;
+    };
+  }, [visible]);
+
+  const computeRoute = async (s: Shelter, origin = userPos) => {
     setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Loading route...' });
     try {
       const resp = await fetch(`${getApiBase()}/api/route`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          originLat: PADERBORN.lat,
-          originLon: PADERBORN.lon,
+          originLat: origin.lat,
+          originLon: origin.lon,
           destLat: s.lat,
           destLon: s.lon,
           mode: 'WALK',
@@ -69,132 +154,390 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
     }
   };
 
+  const selectShelter = (s: Shelter) => {
+    setSelected(s);
+    setShowList(false);
+    computeRoute(s);
+  };
+
   useEffect(() => {
-    if (visible && activeShelter && !routeInfo?.encodedPolyline) {
-      selectShelter(activeShelter);
+    if (visible && activeShelter) {
+      computeRoute(activeShelter, userPos);
     }
-  }, [visible]);
+  }, [visible, userPos.live]);
+
+  const routeCoords = useMemo(() => {
+    if (routeInfo?.encodedPolyline) {
+      const pts = decodePolyline(routeInfo.encodedPolyline);
+      if (pts.length >= 2) return pts.map((p) => [p.lat, p.lon]);
+    }
+    if (activeShelter) {
+      return [
+        [userPos.lat, userPos.lon],
+        [activeShelter.lat, activeShelter.lon],
+      ];
+    }
+    return [[userPos.lat, userPos.lon]];
+  }, [routeInfo?.encodedPolyline, userPos.lat, userPos.lon, activeShelter?.lat, activeShelter?.lon]);
 
   const mapHtml = useMemo(() => {
-    const destLat = activeShelter?.lat ?? PADERBORN.lat;
-    const destLon = activeShelter?.lon ?? PADERBORN.lon;
-    const pinsJson = JSON.stringify(shelters.map((s) => ({ name: s.name, lat: s.lat, lon: s.lon, type: s.type })));
+    const pinsJson = JSON.stringify(
+      shelters.map((s) => ({
+        id: s.id,
+        name: s.name,
+        lat: s.lat,
+        lon: s.lon,
+        type: s.type,
+        selected: s.id === activeShelter?.id,
+      }))
+    );
+    const polyJson = JSON.stringify(routeCoords);
+    const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const tileFilter = isDark
+      ? 'grayscale(100%) invert(92%) contrast(0.92) brightness(0.9)'
+      : 'grayscale(100%) contrast(1.02) brightness(1.04)';
+    const routeColor = isDark ? '#FFFFFF' : '#111113';
+
     return `<!doctype html>
-<html><head><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"/>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<style>html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${c.bg};font-family:-apple-system,system-ui,sans-serif;}</style>
+<style>
+  html,body,#map{margin:0;padding:0;height:100%;width:100%;background:${isDark ? '#111' : '#F2F2F7'};font-family:-apple-system,system-ui,sans-serif;}
+  .leaflet-tile-pane{filter:${tileFilter};}
+  .leaflet-control-attribution{font-size:9px;opacity:0.55;}
+  .leaflet-control-zoom{display:none;}
+</style>
 </head><body><div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const map = L.map('map', { zoomControl: true }).setView([${PADERBORN.lat}, ${PADERBORN.lon}], 14);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: 'OSM' }).addTo(map);
-L.circleMarker([${PADERBORN.lat}, ${PADERBORN.lon}], { radius: 8, color: '#fff', weight: 3, fillColor: '#000', fillOpacity: 1 }).addTo(map).bindPopup('Home');
+const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([${userPos.lat}, ${userPos.lon}], ${navigating ? 16 : 15});
+L.tileLayer('${tileUrl}', { maxZoom: 19, attribution: 'OpenStreetMap' }).addTo(map);
+// Translucent hazard avoidance perimeter (low-lying area warning zone)
+L.circle([${userPos.lat - 0.0022}, ${userPos.lon + 0.0018}], {
+  radius: 170, color: '#D70015', weight: 1.5, dashArray: '5 6', fillColor: '#D70015', fillOpacity: 0.12
+}).addTo(map).bindPopup('Avoid low-lying area');
+const routePts = ${polyJson};
+if (routePts.length >= 2) {
+  const line = L.polyline(routePts, { color: '${routeColor}', weight: 6, opacity: 0.94, lineCap: 'round', lineJoin: 'round' }).addTo(map);
+  map.fitBounds(line.getBounds(), { paddingTopLeft: [48, 120], paddingBottomRight: [48, 260] });
+}
+// Live user location pulse halo + blue dot
+L.circleMarker([${userPos.lat}, ${userPos.lon}], {
+  radius: 16, color: '#007AFF', weight: 0, fillColor: '#007AFF', fillOpacity: 0.18
+}).addTo(map);
+L.circleMarker([${userPos.lat}, ${userPos.lon}], {
+  radius: 8.5, color: '#FFFFFF', weight: 3, fillColor: '#007AFF', fillOpacity: 1
+}).addTo(map).bindPopup('${userPos.live ? 'Your live GPS location' : 'Paderborn center'}');
 const pins = ${pinsJson};
 pins.forEach(p => {
-  const col = p.type === 'hospital' ? '#007AFF' : p.type === 'fire_station' ? '#FF9500' : '#34C759';
-  L.circleMarker([p.lat, p.lon], { radius: 8, color: '#fff', weight: 2.5, fillColor: col, fillOpacity: 1 }).addTo(map).bindPopup(p.name);
+  const fill = p.selected ? '${routeColor}' : (p.type === 'hospital' ? '#007AFF' : p.type === 'fire_station' ? '#FF9500' : '#34C759');
+  L.circleMarker([p.lat, p.lon], {
+    radius: p.selected ? 10 : 7, color: '#FFFFFF', weight: 2.5, fillColor: fill, fillOpacity: 1
+  }).addTo(map).bindPopup(p.name);
 });
-const line = L.polyline([[${PADERBORN.lat}, ${PADERBORN.lon}], [${destLat}, ${destLon}]], { color: '#007AFF', weight: 4, dashArray: '6 8' }).addTo(map);
-map.fitBounds(line.getBounds().pad(0.45));
 </script></body></html>`;
-  }, [shelters, activeShelter?.lat, activeShelter?.lon, c.bg]);
+  }, [shelters, activeShelter?.id, routeCoords, isDark, userPos.lat, userPos.lon, userPos.live, navigating]);
+
+  const firstStep = routeInfo?.steps?.[0];
+  const secondStep = routeInfo?.steps?.[1];
+  const primaryMeters =
+    firstStep?.distanceMeters && firstStep.distanceMeters > 0
+      ? firstStep.distanceMeters
+      : Math.round((routeInfo?.distanceKm ?? activeShelter?.distanceKm ?? 0.3) * 1000);
+  const distDisplay = primaryMeters >= 1000 ? `${(primaryMeters / 1000).toFixed(1)} km` : `${primaryMeters} m`;
+  const durationMin = routeInfo?.durationMin ?? activeShelter?.etaMinWalk ?? 4;
+  const arrivalTime = useMemo(() => {
+    const dt = new Date(Date.now() + durationMin * 60 * 1000);
+    return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  }, [durationMin]);
+
+  const ManeuverIcon = firstStep?.maneuver?.includes('LEFT')
+    ? CornerUpLeft
+    : firstStep?.maneuver?.includes('RIGHT')
+    ? CornerUpRight
+    : ArrowUp;
+  const NextIcon = secondStep?.maneuver?.includes('RIGHT') ? CornerUpRight : CornerUpLeft;
 
   const iconFor = (type: Shelter['type']) => {
-    if (type === 'hospital') return <Building2 size={18} color={c.blue} strokeWidth={2.1} />;
-    if (type === 'fire_station') return <Flame size={18} color={c.orange} strokeWidth={2.1} />;
-    return <Shield size={18} color={c.green} strokeWidth={2.1} />;
+    if (type === 'hospital') return <Building2 size={17} color={c.blue} strokeWidth={2.1} />;
+    if (type === 'fire_station') return <Flame size={17} color={c.orange} strokeWidth={2.1} />;
+    return <Shield size={17} color={c.green} strokeWidth={2.1} />;
   };
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]} edges={['top', 'bottom']}>
-        <View style={[styles.header, { borderBottomColor: c.separator, backgroundColor: c.surface }]}>
-          <View>
-            <Text style={[TYPE.headline, { color: c.label }]}>{t.actions.openMap}</Text>
-            <Text style={[TYPE.caption, { color: c.labelSecondary }]}>{source}</Text>
-          </View>
-          <ScalePressable onPress={onClose} style={styles.doneBtn}>
-            <Text style={[TYPE.headline, { color: c.blue }]}>{t.actions.done}</Text>
-          </ScalePressable>
+      <View style={[styles.root, { backgroundColor: c.bg }]}>
+        <View style={StyleSheet.absoluteFill}>
+          {Platform.OS === 'web'
+            ? React.createElement('iframe', {
+                srcDoc: mapHtml,
+                title: 'Full screen safe map',
+                style: { width: '100%', height: '100%', border: 0 },
+              })
+            : <WebView source={{ html: mapHtml }} style={{ flex: 1 }} />}
         </View>
 
-        <ScrollView contentContainerStyle={styles.list}>
-          {activeShelter && (
-            <View style={{ marginBottom: SPACE.md }}>
-              <TurnByTurnRouteCard
-                destinationName={activeShelter.name}
-                distanceKm={routeInfo?.distanceKm ?? activeShelter.distanceKm}
-                durationMin={routeInfo?.durationMin ?? activeShelter.etaMinWalk}
-                encodedPolyline={routeInfo?.encodedPolyline}
-                steps={routeInfo?.steps}
-                sourceLabel={routeInfo?.source || source}
-                onEnd={onClose}
-                endLabel={t.actions.done}
-              />
+        <SafeAreaView style={styles.topOverlay} edges={['top']} pointerEvents="box-none">
+          <View style={styles.topBar}>
+            <View
+              style={[
+                styles.sourcePill,
+                { backgroundColor: isDark ? 'rgba(28,28,30,0.9)' : 'rgba(255,255,255,0.94)' },
+              ]}
+            >
+              <LocateFixed size={13} color={userPos.live ? c.blue : c.labelSecondary} strokeWidth={2.2} />
+              <Text style={[styles.sourceText, { color: c.label }]} numberOfLines={1}>
+                {userPos.live ? 'Live GPS' : 'Paderborn'} | {routeInfo?.source || source}
+              </Text>
             </View>
-          )}
 
-          <View style={[styles.group, { backgroundColor: c.surface }]}>
-            {shelters.map((s, idx) => {
-              const isSelected = activeShelter?.id === s.id;
-              return (
-                <ScalePressable
-                  key={s.id}
-                  onPress={() => selectShelter(s)}
-                  style={[
-                    styles.row,
-                    isSelected && { backgroundColor: c.fill },
-                    idx < shelters.length - 1 && {
-                      borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: c.separator,
-                    },
-                  ]}
-                >
-                  <View style={[styles.iconBox, { backgroundColor: c.bg }]}>{iconFor(s.type)}</View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[TYPE.headline, { fontSize: 15.5, color: c.label }]}>{s.name}</Text>
-                    <View style={styles.addrRow}>
-                      <MapPin size={12} color={c.labelTertiary} strokeWidth={2} />
-                      <Text style={[TYPE.caption, { color: c.labelSecondary, flex: 1 }]} numberOfLines={1}>
+            <ScalePressable
+              onPress={onClose}
+              style={[
+                styles.closeCircle,
+                { backgroundColor: isDark ? 'rgba(28,28,30,0.92)' : 'rgba(255,255,255,0.95)' },
+              ]}
+              accessibilityLabel="Close map"
+            >
+              <X size={20} color={c.label} strokeWidth={2.2} />
+            </ScalePressable>
+          </View>
+
+          <View style={[styles.avoidBanner, { backgroundColor: isDark ? 'rgba(56,18,18,0.94)' : 'rgba(255,235,234,0.95)' }]}>
+            <AlertTriangle size={14} color={c.red} strokeWidth={2.2} />
+            <Text style={[styles.avoidText, { color: c.red }]} numberOfLines={1}>
+              {hazardNote}
+            </Text>
+          </View>
+        </SafeAreaView>
+
+        <SafeAreaView style={styles.bottomOverlay} edges={['bottom']} pointerEvents="box-none">
+          {showList ? (
+            <View
+              style={[
+                styles.sheetCard,
+                {
+                  backgroundColor: isDark ? 'rgba(28,28,30,0.97)' : 'rgba(255,255,255,0.97)',
+                  borderColor: c.separator,
+                },
+              ]}
+            >
+              <View style={styles.sheetHead}>
+                <Text style={[styles.sheetTitle, { color: c.label }]}>Choose safe place</Text>
+                <ScalePressable onPress={() => setShowList(false)}>
+                  <Text style={{ color: c.blue, fontSize: 15, fontWeight: '600' }}>{t.actions.done}</Text>
+                </ScalePressable>
+              </View>
+              <ScrollView style={{ maxHeight: 240 }}>
+                {shelters.map((s, idx) => (
+                  <ScalePressable
+                    key={s.id}
+                    onPress={() => selectShelter(s)}
+                    style={[
+                      styles.shelterRow,
+                      idx < shelters.length - 1 && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: c.separator,
+                      },
+                    ]}
+                  >
+                    <View style={[styles.iconBox, { backgroundColor: c.fill }]}>{iconFor(s.type)}</View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.shelterName, { color: c.label }]} numberOfLines={1}>
+                        {s.name}
+                      </Text>
+                      <Text style={[styles.shelterAddr, { color: c.labelSecondary }]} numberOfLines={1}>
                         {s.address}
                       </Text>
                     </View>
+                    <Text style={[styles.shelterEta, { color: c.label }]}>{s.etaMinWalk}m</Text>
+                  </ScalePressable>
+                ))}
+              </ScrollView>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.navCard,
+                {
+                  backgroundColor: isDark ? 'rgba(28,28,30,0.96)' : 'rgba(255,255,255,0.97)',
+                  borderColor: c.separator,
+                },
+              ]}
+            >
+              <View style={styles.maneuverRow}>
+                <View style={[styles.turnBox, { backgroundColor: isDark ? '#FFFFFF' : '#111113' }]}>
+                  <ManeuverIcon size={20} color={isDark ? '#000000' : '#FFFFFF'} strokeWidth={2.4} />
+                </View>
+
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.distText, { color: c.label }]}>{distDisplay}</Text>
+                  <Text style={[styles.streetText, { color: c.labelSecondary }]} numberOfLines={1}>
+                    {firstStep?.instructions
+                      ? firstStep.instructions.replace(/\s+/g, ' ')
+                      : activeShelter?.name || 'Nearest safe haven'}
+                  </Text>
+                </View>
+
+                {secondStep && (
+                  <View style={styles.thenWrap}>
+                    <Text style={[styles.thenLabel, { color: c.labelSecondary }]}>then</Text>
+                    <NextIcon size={14} color={c.labelSecondary} strokeWidth={2.2} />
                   </View>
-                  <Text style={[styles.eta, { color: c.label }]}>{s.etaMinWalk}m</Text>
-                </ScalePressable>
-              );
-            })}
-          </View>
-        </ScrollView>
-      </SafeAreaView>
+                )}
+              </View>
+
+              <View style={[styles.etaFooter, { borderTopColor: c.separator }]}>
+                <View style={styles.etaLeft}>
+                  <Text style={[styles.etaBold, { color: c.label }]}>{durationMin} min</Text>
+                  <Text style={[styles.etaAt, { color: c.labelSecondary }]}>there at {arrivalTime}</Text>
+                </View>
+
+                <View style={styles.etaBtns}>
+                  <ScalePressable
+                    onPress={() => setShowList(true)}
+                    style={[styles.changeBtn, { backgroundColor: c.fill }]}
+                  >
+                    <Text style={[styles.changeText, { color: c.label }]}>Places</Text>
+                  </ScalePressable>
+                  <ScalePressable
+                    onPress={() => setNavigating((v) => !v)}
+                    style={[
+                      styles.endBtn,
+                      { backgroundColor: navigating ? c.red : isDark ? '#FFFFFF' : '#111113' },
+                    ]}
+                  >
+                    {!navigating && <Navigation size={13} color={isDark ? '#000' : '#FFF'} strokeWidth={2.4} />}
+                    <Text
+                      style={[
+                        styles.endText,
+                        { color: navigating ? '#FFFFFF' : isDark ? '#000000' : '#FFFFFF' },
+                      ]}
+                    >
+                      {navigating ? 'End' : 'Start'}
+                    </Text>
+                  </ScalePressable>
+                </View>
+              </View>
+            </View>
+          )}
+        </SafeAreaView>
+      </View>
     </Modal>
   );
 };
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  header: {
+  topOverlay: { position: 'absolute', top: 0, left: 0, right: 0, gap: 8 },
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: SPACE.xl,
-    paddingVertical: SPACE.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: SPACE.lg,
+    paddingTop: SPACE.sm,
   },
-  doneBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 4 },
-  mapFrame: { height: 290, width: '100%', borderBottomWidth: StyleSheet.hairlineWidth },
-  routeStrip: { paddingHorizontal: SPACE.xl, paddingVertical: SPACE.md, gap: 2 },
-  list: { padding: SPACE.lg, paddingBottom: 32 },
-  group: { borderRadius: RADIUS.group, overflow: 'hidden' },
-  row: {
+  sourcePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    minHeight: 66,
-    paddingHorizontal: SPACE.lg,
-    paddingVertical: 12,
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    maxWidth: '80%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    elevation: 4,
   },
-  iconBox: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  addrRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  eta: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  sourceText: { fontSize: 12, fontWeight: '600' },
+  closeCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  avoidBanner: {
+    marginHorizontal: SPACE.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+  },
+  avoidText: { fontSize: 12, fontWeight: '600' },
+  bottomOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: SPACE.md,
+    paddingBottom: SPACE.sm,
+  },
+  navCard: {
+    borderRadius: 22,
+    padding: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.14,
+    shadowRadius: 22,
+    elevation: 8,
+  },
+  maneuverRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  turnBox: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  distText: { fontSize: 24, fontWeight: '700', letterSpacing: -0.5, fontVariant: ['tabular-nums'] },
+  streetText: { fontSize: 13.5, fontWeight: '500', marginTop: 1 },
+  thenWrap: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  thenLabel: { fontSize: 13, fontWeight: '500' },
+  etaFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  etaLeft: { flexDirection: 'row', alignItems: 'baseline', gap: 7 },
+  etaBold: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  etaAt: { fontSize: 14, fontWeight: '400', fontVariant: ['tabular-nums'] },
+  etaBtns: { flexDirection: 'row', gap: 8 },
+  changeBtn: { minHeight: 38, paddingHorizontal: 14, borderRadius: 11, justifyContent: 'center' },
+  changeText: { fontSize: 14, fontWeight: '600' },
+  endBtn: {
+    minHeight: 38,
+    paddingHorizontal: 16,
+    borderRadius: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    justifyContent: 'center',
+  },
+  endText: { fontSize: 14, fontWeight: '700' },
+  sheetCard: {
+    borderRadius: 22,
+    padding: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.14,
+    shadowRadius: 22,
+    elevation: 8,
+  },
+  sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  sheetTitle: { fontSize: 16, fontWeight: '700' },
+  shelterRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
+  iconBox: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  shelterName: { fontSize: 14.5, fontWeight: '600' },
+  shelterAddr: { fontSize: 12, marginTop: 1 },
+  shelterEta: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

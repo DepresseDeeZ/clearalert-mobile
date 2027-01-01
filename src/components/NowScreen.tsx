@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import * as Speech from 'expo-speech';
 import {
   Activity,
   AlertTriangle,
@@ -13,10 +12,11 @@ import {
   Volume2,
   WifiOff,
 } from 'lucide-react-native';
-import { AlertMode, CachedAlertSnapshot, Language, LiveDwdAlert } from '../lib/types';
+import { AlertMode, CachedAlertSnapshot, Language, LiveDwdAlert, LiveHazardData } from '../lib/types';
 import { COPY } from '../lib/i18n';
-import { getLocalizedPlan, PADERBORN, TEST_SIMULATIONS } from '../data/presets';
+import { getLocalizedPlan, PADERBORN, RegionPreset, TEST_SIMULATIONS } from '../data/presets';
 import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
+import { speakWithGemini, stopAllVoice } from '../lib/voice';
 import { ScalePressable } from './ScalePressable';
 import { ActionCountdown } from './ActionCountdown';
 import { AnimatedStatusDot } from './ui/AnimatedStatusDot';
@@ -26,6 +26,8 @@ interface NowScreenProps {
   mode: AlertMode;
   onModeChange: (m: AlertMode) => void;
   alertSnapshot: CachedAlertSnapshot;
+  hazards?: LiveHazardData | null;
+  region?: RegionPreset;
   offline: boolean;
   refreshing: boolean;
   onRefresh: () => void;
@@ -40,6 +42,8 @@ export const NowScreen: React.FC<NowScreenProps> = ({
   mode,
   onModeChange,
   alertSnapshot,
+  hazards,
+  region,
   offline,
   refreshing,
   onRefresh,
@@ -58,7 +62,7 @@ export const NowScreen: React.FC<NowScreenProps> = ({
   const sim = !isLive ? TEST_SIMULATIONS[mode] : null;
   const plan = useMemo(() => getLocalizedPlan(mode, language, liveAlert), [mode, language, liveAlert]);
 
-  useEffect(() => () => { Speech.stop(); }, []);
+  useEffect(() => () => { stopAllVoice(); }, []);
 
   const riskColor = !isLive
     ? mode === 'heat-test'
@@ -105,19 +109,12 @@ export const NowScreen: React.FC<NowScreenProps> = ({
 
   const toggleSpeak = () => {
     if (speaking) {
-      Speech.stop();
+      stopAllVoice();
       setSpeaking(false);
       return;
     }
-    const locale = language === 'hi' ? 'hi-IN' : language === 'de' ? 'de-DE' : 'en-US';
     setSpeaking(true);
-    Speech.speak(plan.spoken, {
-      language: locale,
-      rate: 0.94,
-      onDone: () => setSpeaking(false),
-      onStopped: () => setSpeaking(false),
-      onError: () => setSpeaking(false),
-    });
+    speakWithGemini(plan.spoken, language, () => setSpeaking(false));
   };
 
   return (
@@ -151,7 +148,7 @@ export const NowScreen: React.FC<NowScreenProps> = ({
                 key={m.id}
                 onPress={() => {
                   setDoneIds({});
-                  Speech.stop();
+                  stopAllVoice();
                   setSpeaking(false);
                   onModeChange(m.id);
                 }}
@@ -221,6 +218,35 @@ export const NowScreen: React.FC<NowScreenProps> = ({
           </View>
         </View>
 
+        {/* Compact Live Conditions Strip (Open-Meteo + GloFAS) */}
+        {hazards?.weather && (
+          <ScalePressable
+            onPress={onOpenSensors}
+            style={[styles.weatherStrip, { backgroundColor: c.surface }]}
+          >
+            <View style={styles.weatherCell}>
+              <Text style={[styles.weatherVal, { color: c.label }]}>
+                {hazards.weather.temperatureC.toFixed(1)}°C
+              </Text>
+              <Text style={[styles.weatherLbl, { color: c.labelSecondary }]}>Temp</Text>
+            </View>
+            <View style={[styles.vDiv, { backgroundColor: c.separator }]} />
+            <View style={styles.weatherCell}>
+              <Text style={[styles.weatherVal, { color: c.label }]}>
+                {Math.round(hazards.weather.gustsKmh)} km/h
+              </Text>
+              <Text style={[styles.weatherLbl, { color: c.labelSecondary }]}>Gusts</Text>
+            </View>
+            <View style={[styles.vDiv, { backgroundColor: c.separator }]} />
+            <View style={styles.weatherCell}>
+              <Text style={[styles.weatherVal, { color: c.label }]}>
+                {hazards.hydrology.riverDischargeM3s.toFixed(2)}
+              </Text>
+              <Text style={[styles.weatherLbl, { color: c.labelSecondary }]}>River m3/s</Text>
+            </View>
+          </ScalePressable>
+        )}
+
         {/* Action Steps: Apple inset grouped list */}
         <View style={styles.section}>
           <Text style={[styles.sectionHeader, { color: c.labelSecondary }]}>{t.actions.whatToDo}</Text>
@@ -286,7 +312,7 @@ export const NowScreen: React.FC<NowScreenProps> = ({
         </View>
 
         <Text style={[TYPE.caption, { color: c.labelTertiary, textAlign: 'center', marginTop: SPACE.xl }]}>
-          {t.city} ({PADERBORN.emergencyNumbers.map((e) => e.number).join(', ')})
+          {region ? region.shortName : t.city} ({(region?.emergencyNumbers || PADERBORN.emergencyNumbers).map((e) => e.number).join(', ')})
         </Text>
       </ScrollView>
 
@@ -294,12 +320,14 @@ export const NowScreen: React.FC<NowScreenProps> = ({
       <View style={[styles.actionScrim, { backgroundColor: c.bg, borderTopColor: c.separator }]}>
         <View style={styles.actionBarRow}>
           <ScalePressable
-            onPress={() => Linking.openURL('tel:112')}
+            onPress={() => Linking.openURL(`tel:${region?.primaryEmergency || '112'}`)}
             style={[styles.callBtn, { backgroundColor: c.red }]}
-            accessibilityLabel={t.actions.call112}
+            accessibilityLabel={`Call ${region?.primaryEmergency || '112'}`}
           >
             <Phone size={18} color="#FFFFFF" strokeWidth={2.3} />
-            <Text style={styles.callText}>{t.actions.call112}</Text>
+            <Text style={styles.callText}>
+              {region ? `${language === 'hi' ? 'कॉल' : language === 'de' ? 'Notruf' : 'Call'} ${region.primaryEmergency}` : t.actions.call112}
+            </Text>
           </ScalePressable>
 
           <ScalePressable
@@ -364,6 +392,17 @@ const styles = StyleSheet.create({
   utilityBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 34 },
   utilityText: { fontSize: 12.5, fontWeight: '600' },
   section: { gap: 8 },
+  weatherStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: RADIUS.group,
+    paddingVertical: 12,
+    paddingHorizontal: SPACE.md,
+  },
+  weatherCell: { flex: 1, alignItems: 'center', gap: 2 },
+  weatherVal: { fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  weatherLbl: { fontSize: 11.5, fontWeight: '500' },
+  vDiv: { width: StyleSheet.hairlineWidth, height: 28 },
   sectionHeader: {
     fontSize: 12.5,
     fontWeight: '600',

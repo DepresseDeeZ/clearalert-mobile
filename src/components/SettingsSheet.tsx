@@ -1,9 +1,10 @@
 import React from 'react';
 import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, RotateCcw } from 'lucide-react-native';
+import { Check, Globe, RotateCcw } from 'lucide-react-native';
 import { Language } from '../lib/types';
 import { COPY } from '../lib/i18n';
+import { REGION_PRESETS } from '../data/presets';
 import { AppearancePref, RADIUS, SPACE, TYPE, usePalette, useThemePref } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
 
@@ -12,6 +13,8 @@ interface SettingsSheetProps {
   onClose: () => void;
   language: Language;
   onLanguageChange: (l: Language) => void;
+  regionId: string;
+  onRegionChange: (id: string) => void;
   onShowWelcome: () => void;
 }
 
@@ -20,6 +23,8 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   onClose,
   language,
   onLanguageChange,
+  regionId,
+  onRegionChange,
   onShowWelcome,
 }) => {
   const c = usePalette();
@@ -66,6 +71,34 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               >
                 <Text style={[TYPE.body, { color: c.label }]}>{a.label}</Text>
                 {preference === a.id && <Check size={18} color={c.blue} strokeWidth={2.5} />}
+              </ScalePressable>
+            ))}
+          </View>
+
+          <Text style={[styles.groupLabel, { color: c.labelSecondary }]}>Region & Alert Feed</Text>
+          <View style={[styles.group, { backgroundColor: c.surface }]}>
+            {REGION_PRESETS.map((r, idx) => (
+              <ScalePressable
+                key={r.id}
+                onPress={() => onRegionChange(r.id)}
+                style={[
+                  styles.row,
+                  idx < REGION_PRESETS.length - 1 && {
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: c.separator,
+                  },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Globe size={16} color={regionId === r.id ? c.blue : c.labelSecondary} strokeWidth={2} />
+                  <View>
+                    <Text style={[TYPE.body, { color: c.label }]}>{r.name}</Text>
+                    <Text style={[TYPE.caption, { color: c.labelSecondary }]}>
+                      {r.sourceLabel} · {r.primaryEmergency}
+                    </Text>
+                  </View>
+                </View>
+                {regionId === r.id && <Check size={18} color={c.blue} strokeWidth={2.5} />}
               </ScalePressable>
             ))}
           </View>

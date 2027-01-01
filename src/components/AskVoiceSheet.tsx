@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Speech from 'expo-speech';
+import { speakWithGemini } from '../lib/voice';
 import { Send, Volume2 } from 'lucide-react-native';
 import { askAboutAlert } from '../lib/api';
 import { HouseholdMember, Language } from '../lib/types';
@@ -66,9 +66,7 @@ export const AskVoiceSheet: React.FC<AskVoiceSheetProps> = ({
 
   const speakAnswer = () => {
     if (!result?.answer) return;
-    const locale = language === 'hi' ? 'hi-IN' : language === 'de' ? 'de-DE' : 'en-US';
-    Speech.stop();
-    Speech.speak(result.answer, { language: locale, rate: 0.95 });
+    speakWithGemini(result.answer, language);
   };
 
   return (
