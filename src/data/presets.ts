@@ -279,7 +279,12 @@ export function getLocalizedPlan(
             : isIce
             ? 'Wear shoes with good grip'
             : 'Follow official safety guidance',
-          detail: liveAlert.instructionEn || liveAlert.descriptionEn.slice(0, 140) || 'Follow local safety instructions.',
+          detail:
+            liveAlert.instructionEn ||
+            (liveAlert.descriptionEn.length > 150
+              ? `${liveAlert.descriptionEn.slice(0, 150).replace(/\s+\S*$/, '')}...`
+              : liveAlert.descriptionEn) ||
+            'Follow local safety instructions.',
           priority: 'now',
           forWho: 'Everyone',
         },

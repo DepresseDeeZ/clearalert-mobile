@@ -1,10 +1,11 @@
-import React from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Check, Globe, RotateCcw } from 'lucide-react-native';
+import { Check, Globe, LocateFixed, RotateCcw } from 'lucide-react-native';
 import { Language } from '../lib/types';
 import { COPY } from '../lib/i18n';
-import { REGION_PRESETS } from '../data/presets';
+import { REGION_PRESETS, RegionPreset } from '../data/presets';
+import { detectGpsRegion } from '../lib/geo';
 import { AppearancePref, RADIUS, SPACE, TYPE, usePalette, useThemePref } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
 
@@ -14,7 +15,9 @@ interface SettingsSheetProps {
   language: Language;
   onLanguageChange: (l: Language) => void;
   regionId: string;
+  customRegion?: RegionPreset | null;
   onRegionChange: (id: string) => void;
+  onGpsRegionDetected?: (region: RegionPreset) => void;
   onShowWelcome: () => void;
 }
 
@@ -24,13 +27,29 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
   language,
   onLanguageChange,
   regionId,
+  customRegion,
   onRegionChange,
+  onGpsRegionDetected,
   onShowWelcome,
 }) => {
   const c = usePalette();
   const { preference, setPreference } = useThemePref();
+  const [locating, setLocating] = useState(false);
+  const [gpsError, setGpsError] = useState('');
   const t = COPY[language].settings;
   const doneLabel = COPY[language].actions.done;
+
+  const handleDetectGps = async () => {
+    setGpsError('');
+    setLocating(true);
+    const res = await detectGpsRegion();
+    setLocating(false);
+    if (res.ok) {
+      onGpsRegionDetected?.(res.region);
+    } else {
+      setGpsError(res.error);
+    }
+  };
 
   const appearances: { id: AppearancePref; label: string }[] = [
     { id: 'system', label: t.system },
@@ -77,6 +96,32 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
 
           <Text style={[styles.groupLabel, { color: c.labelSecondary }]}>Region & Alert Feed</Text>
           <View style={[styles.group, { backgroundColor: c.surface }]}>
+            <ScalePressable
+              onPress={handleDetectGps}
+              style={[
+                styles.row,
+                { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.separator },
+              ]}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {locating ? (
+                  <ActivityIndicator size="small" color={c.blue} />
+                ) : (
+                  <LocateFixed size={16} color={c.blue} strokeWidth={2.2} />
+                )}
+                <View>
+                  <Text style={[TYPE.body, { color: c.blue, fontWeight: '600' }]}>
+                    {locating ? 'Detecting location...' : 'Use my GPS location'}
+                  </Text>
+                  <Text style={[TYPE.caption, { color: c.labelSecondary }]}>
+                    {customRegion && regionId === 'gps-current'
+                      ? `${customRegion.shortName} · ${customRegion.primaryEmergency}`
+                      : 'Auto-picks country alert feed & emergency number'}
+                  </Text>
+                </View>
+              </View>
+              {regionId === 'gps-current' && <Check size={18} color={c.blue} strokeWidth={2.5} />}
+            </ScalePressable>
             {REGION_PRESETS.map((r, idx) => (
               <ScalePressable
                 key={r.id}
@@ -102,6 +147,11 @@ export const SettingsSheet: React.FC<SettingsSheetProps> = ({
               </ScalePressable>
             ))}
           </View>
+          {Boolean(gpsError) && (
+            <Text style={[TYPE.caption, { color: c.red, paddingHorizontal: 12, marginTop: 2 }]}>
+              {gpsError}
+            </Text>
+          )}
 
           <Text style={[styles.groupLabel, { color: c.labelSecondary }]}>{t.language}</Text>
           <View style={[styles.group, { backgroundColor: c.surface }]}>

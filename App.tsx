@@ -24,7 +24,7 @@ import {
   loadCachedHazards,
   loadCachedShelters,
 } from './src/lib/api';
-import { FALLBACK_SHELTERS, getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES, REGION_PRESETS } from './src/data/presets';
+import { FALLBACK_SHELTERS, getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES, REGION_PRESETS, RegionPreset } from './src/data/presets';
 import { COPY } from './src/lib/i18n';
 import { AppearancePref, RADIUS, resolvePalette, SPACE, ThemeProvider } from './src/lib/theme';
 import { ScalePressable } from './src/components/ScalePressable';
@@ -50,13 +50,17 @@ export default function App() {
   const [tab, setTab] = useState<TabId>('now');
   const [language, setLanguage] = useState<Language>('en');
   const [regionId, setRegionId] = useState<string>('us-la');
+  const [customRegion, setCustomRegion] = useState<RegionPreset | null>(null);
   const [mode, setMode] = useState<AlertMode>('live');
   const [familyCode] = useState('CA-4829');
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const region = useMemo(
-    () => REGION_PRESETS.find((r) => r.id === regionId) || REGION_PRESETS[0],
-    [regionId]
+    () =>
+      regionId === 'gps-current' && customRegion
+        ? customRegion
+        : REGION_PRESETS.find((r) => r.id === regionId) || REGION_PRESETS[0],
+    [regionId, customRegion]
   );
 
   const [alertSnapshot, setAlertSnapshot] = useState<CachedAlertSnapshot>({
@@ -122,6 +126,15 @@ export default function App() {
     [refreshAll]
   );
 
+  const handleGpsRegion = useCallback(
+    (detected: RegionPreset) => {
+      setCustomRegion(detected);
+      setRegionId(detected.id);
+      refreshAll(detected);
+    },
+    [refreshAll]
+  );
+
   useEffect(() => {
     (async () => {
       const [savedRaw, cachedAlerts, cachedHaz, cachedSh] = await Promise.all([
@@ -135,6 +148,7 @@ export default function App() {
           const parsed = JSON.parse(savedRaw);
           if (parsed.language) setLanguage(parsed.language);
           if (parsed.regionId) setRegionId(parsed.regionId);
+          if (parsed.customRegion) setCustomRegion(parsed.customRegion);
           if (parsed.appearance) setAppearance(parsed.appearance);
           if (parsed.supplies) setSupplies(parsed.supplies);
           if (parsed.members) setMembers(parsed.members);
@@ -158,9 +172,9 @@ export default function App() {
     if (!hydrated) return;
     AsyncStorage.setItem(
       STATE_KEY,
-      JSON.stringify({ language, regionId, appearance, supplies, members, onboarded: !showWelcome })
+      JSON.stringify({ language, regionId, customRegion, appearance, supplies, members, onboarded: !showWelcome })
     ).catch(() => {});
-  }, [language, regionId, appearance, supplies, members, showWelcome, hydrated]);
+  }, [language, regionId, customRegion, appearance, supplies, members, showWelcome, hydrated]);
 
   const currentPlan = useMemo(
     () => getLocalizedPlan(mode, language, alertSnapshot.alerts[0] || null),
@@ -394,7 +408,9 @@ export default function App() {
             language={language}
             onLanguageChange={setLanguage}
             regionId={regionId}
+            customRegion={customRegion}
             onRegionChange={handleRegionChange}
+            onGpsRegionDetected={handleGpsRegion}
             onShowWelcome={() => setShowWelcome(true)}
           />
 
