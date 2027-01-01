@@ -106,7 +106,7 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
               <View style={{ flex: 1 }}>
                 <Text style={[styles.heroCity, { color: c.labelSecondary }]}>{regionName}</Text>
                 <Text style={[styles.heroTemp, { color: c.label }]}>
-                  {weather ? `${Math.round(weather.temperatureC)}°` : '—'}
+                  {weather ? `${Math.round(weather.temperatureC)}°` : '--'}
                 </Text>
                 <Text style={[styles.heroCond, { color: c.labelSecondary }]}>
                   {weather
@@ -141,7 +141,7 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
                   <Text style={[styles.heroStatVal, { color: c.label }]}>
                     {daily[0] && typeof daily[0].minC === 'number' && typeof daily[0].maxC === 'number'
                       ? `${Math.round(daily[0].minC)}° / ${Math.round(daily[0].maxC)}°`
-                      : '—'}
+                      : '--'}
                   </Text>
                   <Text style={[styles.heroStatLbl, { color: c.labelTertiary }]}>low / high</Text>
                 </View>
@@ -174,7 +174,7 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
                     </Text>
                     <AnimatedWeatherIcon code={h.code ?? 0} size={30} isDark={isDark} />
                     <Text style={[styles.hourTemp, { color: c.label }]}>
-                      {typeof h.tempC === 'number' ? `${Math.round(h.tempC)}°` : '—'}
+                      {typeof h.tempC === 'number' ? `${Math.round(h.tempC)}°` : '--'}
                     </Text>
                     <Text
                       style={[

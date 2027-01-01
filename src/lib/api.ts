@@ -334,7 +334,7 @@ export async function fetchShelters(
         await AsyncStorage.setItem(CACHE_SHELTERS, JSON.stringify(result)).catch(() => {});
         return result;
       }
-      // Server honestly reported no verified shelters for this area — do NOT return wrong-city fallback
+      // Server honestly reported no verified shelters for this area: do NOT return wrong-city fallback
       return {
         source: data.source || 'Unavailable for this location',
         shelters: [],
@@ -348,7 +348,7 @@ export async function fetchShelters(
   const cached = await loadCachedShelters(lat, lon);
   if (cached) return { ...cached, available: true };
   return {
-    source: 'Unavailable (offline — no verified local facilities cached)',
+    source: 'Unavailable (offline, no verified local facilities cached)',
     shelters: [],
     available: false,
   };

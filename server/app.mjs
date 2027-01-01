@@ -522,7 +522,7 @@ export function createApp(options = {}) {
     }
   });
 
-  // Live weather, flood hydrology, forecasts, and seismic telemetry — NEVER fabricates readings
+  // Live weather, flood hydrology, forecasts, and seismic telemetry: NEVER fabricates readings
   app.get('/api/live-hazards', async (req, res) => {
     const coords = parseCoords(req.query.lat ?? 51.7189, req.query.lon ?? 8.7575);
     if (!coords.ok) return res.status(400).json({ ok: false, error: coords.error, requestId: req.requestId });
@@ -701,7 +701,7 @@ export function createApp(options = {}) {
     }
   });
 
-  // Geographically validated shelter discovery — NEVER falls back to Paderborn outside Paderborn
+  // Geographically validated shelter discovery: NEVER falls back to Paderborn outside Paderborn
   app.get('/api/shelters', async (req, res) => {
     const coords = parseCoords(req.query.lat, req.query.lon);
     if (!coords.ok) return res.status(400).json({ ok: false, error: coords.error, shelters: [], requestId: req.requestId });
@@ -826,7 +826,7 @@ export function createApp(options = {}) {
       });
     }
 
-    // Honest unavailable state for unrelated locations — zero invented or wrong-city shelters
+    // Honest unavailable state for unrelated locations: zero invented or wrong-city shelters
     return res.json({
       ok: true,
       available: false,
@@ -986,7 +986,7 @@ ${SAFETY_POLICY.map((r, i) => `${i + 1}. ${r}`).join('\n')}
 - Tailor recommendations to the household profile: ${householdJson}
 
 Official source: ${source}
-Test simulation: ${isTest ? 'YES (DEMO DATA — NOT AN OFFICIAL EMERGENCY WARNING)' : 'NO'}
+Test simulation: ${isTest ? 'YES (DEMO DATA: NOT AN OFFICIAL EMERGENCY WARNING)' : 'NO'}
 Alert title: ${title}
 ${wrapUntrustedAlert(rawAlertText)}
 

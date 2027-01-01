@@ -179,7 +179,7 @@ export default function App() {
       setHydrated(true);
       refreshAll(initialRegion);
     })();
-    // Boot once on mount — never re-run when refreshAll/region changes
+    // Boot once on mount: never re-run when refreshAll/region changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -33,7 +33,7 @@ export const SAFETY_POLICY = [
   'Gemini must not claim a location is safe without authoritative evidence.',
   'Uncertain information must be explicitly labelled.',
   'Missing information must remain missing rather than being fabricated.',
-  'Simulated scenarios must be visibly labelled as DEMO DATA — NOT AN OFFICIAL EMERGENCY WARNING.',
+  'Simulated scenarios must be visibly labelled as DEMO DATA: NOT AN OFFICIAL EMERGENCY WARNING.',
   'Emergency guidance must distinguish official instructions from general preparedness suggestions.',
   'ClearAlert never replaces official emergency services or civil protection agencies.',
 ];

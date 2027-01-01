@@ -284,7 +284,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
 <script>
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([${userPos.lat}, ${userPos.lon}], ${navigating ? 16 : 15});
 L.tileLayer('${tileUrl}', { maxZoom: 19, attribution: 'OpenStreetMap' }).addTo(map);
-// Official geometry only — never render synthetic circles around the user's position.
+// Official geometry only: never render synthetic circles around the user's position.
 const routePts = ${polyJson};
 if (routePts.length >= 2) {
   const line = L.polyline(routePts, { color: '${routeColor}', weight: 6, opacity: 0.94, lineCap: 'round', lineJoin: 'round' }).addTo(map);

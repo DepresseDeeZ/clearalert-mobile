@@ -121,7 +121,7 @@ export async function detectGpsRegion(): Promise<
       return {
         ok: false,
         reason: 'denied',
-        error: 'Location permission denied. Pick a city from the list below — alerts remain accessible.',
+        error: 'Location permission denied. Pick a city from the list below. Alerts remain accessible.',
       };
     }
 
