@@ -15,4 +15,10 @@ copy .env.example .env
 # Add GEMINI_API_KEY=<your_key> inside .env
 node server/index.mjs
 ```
-Even without a key, the mobile app runs **live official German DWD warnings** (`api.brightsky.dev/alerts`), **Open-Meteo Weather**, **Open-Meteo Flood / GloFAS river discharge**, **USGS Earthquakes**, **native phone camera**, **native `expo-speech` voice** (`en-US`, `hi-IN`, `de-DE`), **one-tap Google Maps navigation**, and **offline `AsyncStorage` persistence**.
+## Engineering workflow and credits
+- `jmo-skills` (MIT): [23jmo/jmo-skills](https://github.com/23jmo/jmo-skills) installed in `.agents/skills/` (`interview`, `ste`, `better-ui`, `animate`, `agentation`, `codex`).
+- `pstack` (MIT): [cursor/plugins/pstack](https://github.com/cursor/plugins/tree/main/pstack) (60 skills by Lauren Tan / @poteto) installed in `.agents/pstack/`.
+- Design spec: [DESIGN.md](DESIGN.md)
+- Phase 1 research: [research/](research/)
+
+Even without a key, the mobile app runs live official German DWD warnings (`api.brightsky.dev/alerts`), Open-Meteo weather, Open-Meteo Flood / GloFAS river discharge, USGS earthquakes, native phone camera, native `expo-speech` voice (`en-US`, `hi-IN`, `de-DE`), Google Maps directions, and offline `AsyncStorage` persistence.
