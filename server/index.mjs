@@ -291,7 +291,7 @@ app.get('/api/live-hazards', async (req, res) => {
 
   try {
     const startTime = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&past_days=5&forecast_days=3&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m&daily=precipitation_sum&timezone=auto`;
+    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&past_days=5&forecast_days=7&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,wind_speed_10m,wind_gusts_10m,weather_code&hourly=temperature_2m,precipitation_probability,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max&timezone=auto`;
     const floodUrl = `https://flood-api.open-meteo.com/v1/flood?latitude=${lat}&longitude=${lon}&daily=river_discharge,river_discharge_mean&forecast_days=7`;
     const usgsUrl = `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=${encodeURIComponent(startTime)}&minmagnitude=2.5&latitude=${lat}&longitude=${lon}&maxradiuskm=600&orderby=time&limit=5`;
 
@@ -337,6 +337,31 @@ app.get('/api/live-hazards', async (req, res) => {
     const seismicRisk = maxMag >= 4.0 ? Math.min(15, Math.round((maxMag - 3.5) * 6)) : maxMag >= 2.5 ? 4 : 0;
     const index = Math.min(100, Math.max(0, floodRisk + heatRisk + windRisk + seismicRisk));
 
+    const hourlyTimes = weather?.hourly?.time || [];
+    const curHourIdx = Math.max(
+      0,
+      hourlyTimes.findIndex((t) => String(t).slice(0, 13) === String(cur?.time || '').slice(0, 13))
+    );
+    const hourly = hourlyTimes.slice(curHourIdx, curHourIdx + 12).map((t, i) => ({
+      time: t,
+      tempC: weather?.hourly?.temperature_2m?.[curHourIdx + i] ?? null,
+      rainPct: weather?.hourly?.precipitation_probability?.[curHourIdx + i] ?? 0,
+      windKmh: weather?.hourly?.wind_speed_10m?.[curHourIdx + i] ?? 0,
+      code: weather?.hourly?.weather_code?.[curHourIdx + i] ?? 0,
+    }));
+
+    const dailyTimes = weather?.daily?.time || [];
+    const todayStr = String(cur?.time || '').slice(0, 10);
+    const todayIdx = Math.max(0, dailyTimes.findIndex((d) => d >= todayStr));
+    const daily = dailyTimes.slice(todayIdx, todayIdx + 7).map((d, i) => ({
+      date: d,
+      maxC: weather?.daily?.temperature_2m_max?.[todayIdx + i] ?? null,
+      minC: weather?.daily?.temperature_2m_min?.[todayIdx + i] ?? null,
+      rainMm: weather?.daily?.precipitation_sum?.[todayIdx + i] ?? 0,
+      rainPct: weather?.daily?.precipitation_probability_max?.[todayIdx + i] ?? 0,
+      code: weather?.daily?.weather_code?.[todayIdx + i] ?? 0,
+    }));
+
     res.json({
       fetchedAt: new Date().toISOString(),
       sources: {
@@ -352,9 +377,13 @@ app.get('/api/live-hazards', async (req, res) => {
             precipitationMm: cur.precipitation,
             windKmh: cur.wind_speed_10m,
             gustsKmh: cur.wind_gusts_10m,
+            weatherCode: cur.weather_code ?? 0,
             heatIndexC,
+            dailyRainMm: daily[0]?.rainMm ?? 0,
+            dailyMaxTempC: daily[0]?.maxC ?? cur.temperature_2m,
           }
         : null,
+      forecast: { hourly, daily },
       hydrology: {
         antecedentPrecipIndexMm: apiScoreMm,
         riverDischargeM3s: riverDischarge,
@@ -376,6 +405,48 @@ app.get('/api/live-hazards', async (req, res) => {
     });
   } catch (err) {
     res.status(502).json({ error: 'Failed to read sensor feeds', detail: String(err) });
+  }
+});
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+app.get('/api/news', async (req, res) => {
+  const city = String(req.query.city || 'Los Angeles').trim();
+  const q = encodeURIComponent(`${city} weather storm flood warning`);
+  const rssUrl = `https://news.google.com/rss/search?q=${q}&hl=en-US&gl=US&ceid=US:en`;
+  try {
+    const resp = await fetch(rssUrl, {
+      headers: { 'User-Agent': 'ClearAlertGlobal/2.0' },
+      signal: AbortSignal.timeout(5500),
+    });
+    if (!resp.ok) return res.status(502).json({ error: 'News feed unavailable', articles: [] });
+    const xml = await resp.text();
+    const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8).map((m, idx) => {
+      const block = m[1];
+      const titleRaw = decodeXmlEntities((block.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '');
+      const source = decodeXmlEntities((block.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || 'News');
+      const link = decodeXmlEntities((block.match(/<link>([\s\S]*?)<\/link>/) || [])[1] || '');
+      const pubDate = (block.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || '';
+      const cleanTitle = titleRaw.replace(new RegExp(`\\s*-\\s*${source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), '').trim();
+      return {
+        id: `news-${idx}-${cleanTitle.slice(0, 12)}`,
+        title: cleanTitle || titleRaw,
+        source,
+        url: link,
+        publishedAt: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
+      };
+    });
+    res.json({ source: 'Google News RSS', query: city, fetchedAt: new Date().toISOString(), articles: items });
+  } catch (err) {
+    res.status(502).json({ error: 'Could not reach news feed', detail: String(err), articles: [] });
   }
 });
 
