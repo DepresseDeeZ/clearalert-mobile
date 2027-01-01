@@ -284,10 +284,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
 <script>
 const map = L.map('map', { zoomControl: false, attributionControl: true }).setView([${userPos.lat}, ${userPos.lon}], ${navigating ? 16 : 15});
 L.tileLayer('${tileUrl}', { maxZoom: 19, attribution: 'OpenStreetMap' }).addTo(map);
-// Translucent hazard avoidance perimeter (low-lying area warning zone)
-L.circle([${userPos.lat - 0.0022}, ${userPos.lon + 0.0018}], {
-  radius: 170, color: '#D70015', weight: 1.5, dashArray: '5 6', fillColor: '#D70015', fillOpacity: 0.12
-}).addTo(map).bindPopup('Avoid low-lying area');
+// Official geometry only — never render synthetic circles around the user's position.
 const routePts = ${polyJson};
 if (routePts.length >= 2) {
   const line = L.polyline(routePts, { color: '${routeColor}', weight: 6, opacity: 0.94, lineCap: 'round', lineJoin: 'round' }).addTo(map);
@@ -401,7 +398,17 @@ pins.forEach(p => {
                 </ScalePressable>
               </View>
               <ScrollView style={{ maxHeight: 240 }}>
-                {shelters.map((s, idx) => (
+                {shelters.length === 0 ? (
+                  <View style={{ paddingVertical: 18, gap: 6 }}>
+                    <Text style={{ color: c.label, fontSize: 14, fontWeight: '600' }}>
+                      No verified facilities available for this location
+                    </Text>
+                    <Text style={{ color: c.labelSecondary, fontSize: 12.5, lineHeight: 18 }}>
+                      ClearAlert never substitutes shelters from another city. Use Google Maps search or call your local emergency number.
+                    </Text>
+                  </View>
+                ) : (
+                  shelters.map((s, idx) => (
                   <ScalePressable
                     key={s.id}
                     onPress={() => selectShelter(s)}
@@ -424,7 +431,8 @@ pins.forEach(p => {
                     </View>
                     <Text style={[styles.shelterEta, { color: c.label }]}>{s.etaMinWalk}m</Text>
                   </ScalePressable>
-                ))}
+                  ))
+                )}
               </ScrollView>
             </View>
           ) : (

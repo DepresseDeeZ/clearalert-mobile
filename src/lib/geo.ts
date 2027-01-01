@@ -97,16 +97,38 @@ export function resolveCountryEmergency(isoCountryCode?: string | null) {
  * Returns a clean error message instead of throwing if permissions or GPS fail.
  */
 export async function detectGpsRegion(): Promise<
-  { ok: true; region: RegionPreset } | { ok: false; error: string }
+  { ok: true; region: RegionPreset } | { ok: false; error: string; reason: 'denied' | 'permanent' | 'disabled' | 'timeout' | 'error' }
 > {
   try {
+    const servicesOn = await Location.hasServicesEnabledAsync().catch(() => true);
+    if (!servicesOn) {
+      return {
+        ok: false,
+        reason: 'disabled',
+        error: 'Device location services are turned off. General emergency alerts still work using your selected city.',
+      };
+    }
+
     const perm = await Location.requestForegroundPermissionsAsync();
     if (perm.status !== 'granted') {
-      return { ok: false, error: 'Location permission denied. Pick a city from the list below.' };
+      if (perm.canAskAgain === false) {
+        return {
+          ok: false,
+          reason: 'permanent',
+          error: 'Location permission is permanently denied. Enable it in phone Settings or pick a city below.',
+        };
+      }
+      return {
+        ok: false,
+        reason: 'denied',
+        error: 'Location permission denied. Pick a city from the list below — alerts remain accessible.',
+      };
     }
-    const pos = await Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
-    });
+
+    const pos = await Promise.race([
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('GPS_TIMEOUT')), 10000)),
+    ]);
     const lat = pos.coords.latitude;
     const lon = pos.coords.longitude;
 
@@ -144,7 +166,14 @@ export async function detectGpsRegion(): Promise<
         emergencyNumbers: info.numbers,
       },
     };
-  } catch {
-    return { ok: false, error: 'Could not read GPS location. Check device location services.' };
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.message === 'GPS_TIMEOUT';
+    return {
+      ok: false,
+      reason: isTimeout ? 'timeout' : 'error',
+      error: isTimeout
+        ? 'GPS lookup timed out. Pick a city below or try again outside.'
+        : 'Could not read GPS location. Check device location services.',
+    };
   }
 }

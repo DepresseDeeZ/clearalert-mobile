@@ -1,11 +1,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { CachedAlertSnapshot, LiveDwdAlert, LiveHazardData, Shelter } from './types';
-import { FALLBACK_SHELTERS, PADERBORN, RegionPreset } from '../data/presets';
+import { PADERBORN, RegionPreset } from '../data/presets';
 
 const CACHE_ALERTS = '@clearalert_cache_alerts_v2';
 const CACHE_HAZARDS = '@clearalert_cache_hazards_v2';
-const CACHE_SHELTERS = '@clearalert_cache_shelters_v2';
+const CACHE_SHELTERS = '@clearalert_cache_shelters_v3';
+const MAX_CACHE_SHELTER_KM = 25;
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
 // Automatically points web preview to localhost:3001; native can be overridden via EXPO_PUBLIC_API_BASE
 export function getApiBase(): string {
@@ -48,10 +60,35 @@ export async function loadCachedHazards(): Promise<LiveHazardData | null> {
   }
 }
 
-export async function loadCachedShelters(): Promise<{ source: string; shelters: Shelter[] } | null> {
+export async function loadCachedShelters(
+  targetLat?: number,
+  targetLon?: number
+): Promise<{ source: string; shelters: Shelter[]; fetchedAt?: string; stale?: boolean } | null> {
   try {
     const raw = await AsyncStorage.getItem(CACHE_SHELTERS);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.shelters) || parsed.shelters.length === 0) return null;
+    // Validate geographic proximity so cached shelters from one city NEVER show in another city
+    if (typeof targetLat === 'number' && typeof targetLon === 'number') {
+      const cLat = Number(parsed.center?.lat);
+      const cLon = Number(parsed.center?.lon);
+      if (!Number.isFinite(cLat) || !Number.isFinite(cLon)) return null;
+      if (haversineKm(targetLat, targetLon, cLat, cLon) > MAX_CACHE_SHELTER_KM) return null;
+      const nearby = parsed.shelters.filter((s: Shelter) =>
+        Number.isFinite(Number(s.lat)) &&
+        Number.isFinite(Number(s.lon)) &&
+        haversineKm(targetLat, targetLon, Number(s.lat), Number(s.lon)) <= MAX_CACHE_SHELTER_KM
+      );
+      if (nearby.length === 0) return null;
+      return {
+        source: `${parsed.source || 'Cached directory'} (cached)`,
+        shelters: nearby,
+        fetchedAt: parsed.fetchedAt,
+        stale: true,
+      };
+    }
+    return null;
   } catch {
     return null;
   }
@@ -264,29 +301,57 @@ export async function fetchLiveHazards(region?: RegionPreset): Promise<{ data: L
   }
 }
 
-export async function fetchShelters(region?: RegionPreset): Promise<{ source: string; shelters: Shelter[] }> {
+export async function fetchShelters(
+  region?: RegionPreset
+): Promise<{ source: string; shelters: Shelter[]; available: boolean; fetchedAt?: string; stale?: boolean }> {
   const lat = region?.lat ?? PADERBORN.lat;
   const lon = region?.lon ?? PADERBORN.lon;
   try {
     const resp = await fetchWithTimeout(
       `${getApiBase()}/api/shelters?lat=${lat}&lon=${lon}`,
       {},
-      5500
+      6000
     );
     if (resp.ok) {
       const data = await resp.json();
-      if (Array.isArray(data.shelters) && data.shelters.length > 0) {
-        const result = { source: data.source || 'Verified directory', shelters: data.shelters };
+      const valid = Array.isArray(data.shelters)
+        ? data.shelters.filter(
+            (s: Shelter) =>
+              Number.isFinite(Number(s.lat)) &&
+              Number.isFinite(Number(s.lon)) &&
+              haversineKm(lat, lon, Number(s.lat), Number(s.lon)) <= MAX_CACHE_SHELTER_KM
+          )
+        : [];
+      if (valid.length > 0) {
+        const result = {
+          source: data.source || 'Verified directory',
+          shelters: valid,
+          available: true,
+          fetchedAt: data.fetchedAt || new Date().toISOString(),
+          stale: Boolean(data.stale),
+          center: { lat, lon },
+        };
         await AsyncStorage.setItem(CACHE_SHELTERS, JSON.stringify(result)).catch(() => {});
         return result;
       }
+      // Server honestly reported no verified shelters for this area — do NOT return wrong-city fallback
+      return {
+        source: data.source || 'Unavailable for this location',
+        shelters: [],
+        available: false,
+        fetchedAt: data.fetchedAt || new Date().toISOString(),
+      };
     }
   } catch {
-    // fallback below
+    // fallback strictly to geographically validated local cache
   }
-  const cached = await loadCachedShelters();
-  if (cached) return cached;
-  return { source: 'Verified Paderborn directory', shelters: FALLBACK_SHELTERS };
+  const cached = await loadCachedShelters(lat, lon);
+  if (cached) return { ...cached, available: true };
+  return {
+    source: 'Unavailable (offline — no verified local facilities cached)',
+    shelters: [],
+    available: false,
+  };
 }
 
 export async function askAboutAlert(payload: {

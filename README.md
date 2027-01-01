@@ -8,7 +8,7 @@
 
 ## What's Inside
 
-- **3 Calm Tabs (`Now`, `Prepare`, `Family`)**
+- **4 Calm Tabs (`Now`, `Prepare`, `Guides`, `Family`)**
   - **Now:** Active official warning, countdown window, calm household checklist, live weather/gust/river strip, single-row utility actions (`Official text`, `Safe map`, `Listen`, `Sensors`), and bottom `Call 911/112/119` + `Ask question` bar.
   - **Prepare:** 72-hour household supply tracker, expiry tracking, photo supply check, and offline emergency card with haptic **Slide-to-Call**.
   - **Family:** Household check-in status board (`Safe` / `Need help`) with shareable room code and Supabase Realtime schema (`supabase/family_checkin.sql`).
@@ -19,9 +19,9 @@
   - **GPS Country Auto-Detect (`src/lib/geo.ts`):** Detects your country on-device via `expo-location` and automatically sets the official feed and verified emergency number (`911`, `112`, `999`, `119`, `000`, `111`, `193`).
 - **Full-Screen In-App Safe Map (`InAppMapSheet.tsx`)**
   - Monochrome OpenStreetMap tiles (light/dark matched, zero watermark), live GPS blue dot, red dashed hazard zone + avoid banner, **Google Maps Places API** shelters, **Google Routes API** decoded polylines, and a floating turn-by-turn card (`Places`, `Start`, `End`).
-- **Fast Gemini AI Stack (`server/index.mjs`)**
-  - **`gemini-3.5-flash-lite` (`thinking_level: "minimal"`):** Sub-3-second structured alert translation and grounded Q&A (refuses questions outside official text).
-  - **`gemini-3.8-flash-tts` (`v1beta`):** Real WAV voice narration in English, Hindi, and German, with `expo-speech` offline fallback.
+- **Fast Gemini AI Stack (`server/config.mjs`, `server/app.mjs`)**
+  - **`gemini-3.5-flash-lite` (`thinking_level: "minimal"`):** Structured alert explanation (`Do Now` / `Do Soon` / `Prepare`, `whatNotToDo`, `uncertainties`, `missingInfo`) and grounded Q&A.
+  - **`gemini-3.8-flash-lite-tts` (primary) / `gemini-3.8-flash-tts` (fallback), voice `Kore`:** Calm, clear WAV narration in English, Hindi, and German via `v1beta` `speech_metadata` annotations, with honest fallback to `expo-speech` when unavailable.
   - **Vision Supply Check:** Identifies visible items and flags missing 72-hour essentials from a pantry photo.
 - **Apple HIG Light/Dark Design + Liquid Glass Chrome**
   - Automatic light/dark appearance switching, dynamic Hindi Devanagari line heights, reduced-motion respect, and `BlurView` floating tab bar.

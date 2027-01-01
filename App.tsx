@@ -24,7 +24,7 @@ import {
   loadCachedHazards,
   loadCachedShelters,
 } from './src/lib/api';
-import { FALLBACK_SHELTERS, getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES, REGION_PRESETS, RegionPreset } from './src/data/presets';
+import { getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES, REGION_PRESETS, RegionPreset } from './src/data/presets';
 import { COPY } from './src/lib/i18n';
 import { AppearancePref, RADIUS, resolvePalette, SPACE, ThemeProvider } from './src/lib/theme';
 import { ScalePressable } from './src/components/ScalePressable';
@@ -74,8 +74,8 @@ export default function App() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [hazards, setHazards] = useState<LiveHazardData | null>(null);
-  const [shelters, setShelters] = useState<Shelter[]>(FALLBACK_SHELTERS);
-  const [shelterSource, setShelterSource] = useState('Verified Paderborn directory');
+  const [shelters, setShelters] = useState<Shelter[]>([]);
+  const [shelterSource, setShelterSource] = useState('Searching nearby verified facilities...');
 
   const [supplies, setSupplies] = useState<SupplyItem[]>(INITIAL_SUPPLIES);
   const [members, setMembers] = useState<HouseholdMember[]>(INITIAL_MEMBERS);
@@ -143,11 +143,10 @@ export default function App() {
     didBootRef.current = true;
     (async () => {
       let initialRegion = REGION_PRESETS[0];
-      const [savedRaw, cachedAlerts, cachedHaz, cachedSh] = await Promise.all([
+      const [savedRaw, cachedAlerts, cachedHaz] = await Promise.all([
         AsyncStorage.getItem(STATE_KEY).catch(() => null),
         loadCachedAlerts(),
         loadCachedHazards(),
-        loadCachedShelters(),
       ]);
       if (savedRaw) {
         try {
@@ -172,6 +171,7 @@ export default function App() {
       }
       if (cachedAlerts) setAlertSnapshot(cachedAlerts);
       if (cachedHaz) setHazards(cachedHaz);
+      const cachedSh = await loadCachedShelters(initialRegion.lat, initialRegion.lon);
       if (cachedSh) {
         setShelters(cachedSh.shelters);
         setShelterSource(cachedSh.source);
