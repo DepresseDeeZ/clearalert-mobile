@@ -6,7 +6,7 @@ import { GoogleGenAI } from '@google/genai';
 const app = express();
 const PORT = Number(process.env.PORT || 3001);
 const TEXT_MODEL = 'gemini-3.5-flash-lite';
-const TTS_MODEL = 'gemini-3.8-flash-tts';
+const TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 const FAST_GEN_CONFIG = { thinking_level: 'minimal' };
 const NWS_HEADERS = {
   'User-Agent': 'ClearAlertGlobal/2.0 (hackathon-demo@clearalert.local)',
@@ -997,58 +997,94 @@ app.post('/api/audit-stock-photo', async (req, res) => {
 });
 
 const TTS_CACHE = new Map();
+const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+const TTS_VOICE = 'Kore';
+const TTS_STYLE_BY_LANG = {
+  en: 'calm, steady, clear emergency guidance with crisp articulation and measured pacing',
+  hi: 'शांत, स्पष्ट और स्थिर आपातकालीन मार्गदर्शन, साफ उच्चारण और धीमी गति के साथ',
+  de: 'ruhige, klare und deutliche Notfallanleitung mit ruhigem Tempo und sauberer Aussprache',
+};
 
 app.post('/api/tts', async (req, res) => {
   const { text, language } = req.body || {};
   if (!text) return res.status(400).json({ error: 'Missing text.' });
-  if (!ai) {
+  if (!aiBeta) {
     return res.json({ mode: 'device-speech', message: 'Using device voice.' });
   }
 
-  const key = `${language || 'en'}:${String(text).trim()}`;
+  const lang = language === 'hi' || language === 'de' ? language : 'en';
+  const cleanText = String(text).trim();
+  const key = `${lang}:${TTS_VOICE}:${cleanText}`;
   const hit = TTS_CACHE.get(key);
   if (hit) {
     return res.json({
       mode: 'live-tts',
       cached: true,
       model: hit.model,
+      voice: hit.voice,
       mimeType: hit.mimeType,
       audioBase64: hit.audioBase64,
-      language,
+      language: lang,
     });
   }
 
-  try {
-    const response = await aiBeta.interactions.create({
-      model: TTS_MODEL,
-      input: text,
-      response_modalities: ['audio'],
-    });
-    if (response.output_audio?.data) {
-      const mimeType = response.output_audio.mime_type || 'audio/wav';
-      if (TTS_CACHE.size > 40) {
-        const oldest = TTS_CACHE.keys().next().value;
-        if (oldest) TTS_CACHE.delete(oldest);
+  const style = TTS_STYLE_BY_LANG[lang];
+  let lastReason = 'No audio returned by model.';
+
+  for (const model of TTS_MODELS) {
+    try {
+      const startedAt = Date.now();
+      const response = await aiBeta.interactions.create({
+        model,
+        input: [
+          {
+            type: 'user_input',
+            content: [
+              {
+                type: 'text',
+                text: cleanText,
+                annotations: [{ type: 'speech_metadata', style }],
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ voice: TTS_VOICE }],
+        },
+      });
+      if (response.output_audio?.data) {
+        const mimeType = response.output_audio.mime_type || 'audio/wav';
+        const latencyMs = Date.now() - startedAt;
+        if (TTS_CACHE.size > 40) {
+          const oldest = TTS_CACHE.keys().next().value;
+          if (oldest) TTS_CACHE.delete(oldest);
+        }
+        TTS_CACHE.set(key, {
+          mimeType,
+          audioBase64: response.output_audio.data,
+          model,
+          voice: TTS_VOICE,
+        });
+        return res.json({
+          mode: 'live-tts',
+          cached: false,
+          model,
+          voice: TTS_VOICE,
+          latencyMs,
+          mimeType,
+          audioBase64: response.output_audio.data,
+          language: lang,
+        });
       }
-      TTS_CACHE.set(key, {
-        mimeType,
-        audioBase64: response.output_audio.data,
-        model: TTS_MODEL,
-      });
-      return res.json({
-        mode: 'live-tts',
-        cached: false,
-        model: TTS_MODEL,
-        mimeType,
-        audioBase64: response.output_audio.data,
-        language,
-      });
+      lastReason = `${model}: no audio payload returned`;
+    } catch (err) {
+      lastReason = err instanceof Error ? err.message : String(err);
+      console.error(`TTS error (${model}):`, lastReason);
     }
-    res.json({ mode: 'device-speech', reason: 'No audio returned by model.' });
-  } catch (err) {
-    console.error('TTS error:', err instanceof Error ? err.message : String(err));
-    res.json({ mode: 'device-speech', reason: err instanceof Error ? err.message : String(err) });
   }
+
+  res.json({ mode: 'device-speech', reason: lastReason });
 });
 
 app.listen(PORT, '0.0.0.0', () => {
