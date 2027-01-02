@@ -1,8 +1,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'server', '.data', 'clearalert-db.json');
+const isServerless = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DEFAULT_DB_PATH = isServerless
+  ? path.join(os.tmpdir(), 'clearalert-data', 'clearalert-db.json')
+  : path.resolve(process.cwd(), 'server', '.data', 'clearalert-db.json');
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 function generateFamilyCode() {

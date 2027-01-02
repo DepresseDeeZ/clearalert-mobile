@@ -27,7 +27,7 @@ export function getApiBase(): string {
   if (Platform.OS === 'web') {
     return 'http://localhost:3001';
   }
-  return 'http://10.100.2.240:3001';
+  return 'https://clearalert.umangraval.me';
 }
 
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 5000): Promise<Response> {

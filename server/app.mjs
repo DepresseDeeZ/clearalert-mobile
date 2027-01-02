@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
@@ -1528,7 +1529,10 @@ Return JSON only:
     const lang = validateLanguage(language);
     const cleanText = sanitizeUntrustedText(text, 1200).replace(/\s+/g, ' ').trim();
     const key = `${lang}:${MODELS.ttsVoice}:${cleanText}`;
-    const diskDir = path.join(process.cwd(), 'server', '.data', 'tts-cache');
+    const diskDir =
+      process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
+        ? path.join(os.tmpdir(), 'clearalert-tts-cache')
+        : path.join(process.cwd(), 'server', '.data', 'tts-cache');
     const hash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 24);
     const diskFile = path.join(diskDir, `${hash}.wav`);
     const hit = TTS_CACHE.get(key);
