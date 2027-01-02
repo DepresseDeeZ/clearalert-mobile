@@ -142,13 +142,28 @@ function base64ToBytes(b64: string): Uint8Array {
   return new Uint8Array(out);
 }
 
-function fallbackDeviceSpeech(text: string, language: Language, onDone?: () => void) {
+async function fallbackDeviceSpeech(text: string, language: Language, onDone?: () => void) {
   const locale = language === 'hi' ? 'hi-IN' : language === 'de' ? 'de-DE' : 'en-US';
-  Speech.speak(text, {
-    language: locale,
-    rate: 0.94,
-    onDone,
-    onStopped: onDone,
-    onError: onDone,
-  });
+  try {
+    const voices = await Speech.getAvailableVoicesAsync();
+    const match = voices.find((v) => v.language?.toLowerCase().startsWith(language));
+    if (language !== 'en' && !match) {
+      onDone?.();
+      return;
+    }
+    Speech.speak(text, {
+      language: match?.language || locale,
+      voice: match?.identifier,
+      rate: 0.94,
+      onDone,
+      onStopped: onDone,
+      onError: onDone,
+    });
+  } catch {
+    if (language === 'en') {
+      Speech.speak(text, { language: locale, rate: 0.94, onDone, onStopped: onDone, onError: onDone });
+    } else {
+      onDone?.();
+    }
+  }
 }

@@ -5,9 +5,15 @@
 export const MODELS = {
   text: 'gemini-3.5-flash-lite',
   decision: 'gemini-decision-2',
-  ttsPrimary: 'gemini-3.8-flash-lite-tts',
-  ttsFallback: 'gemini-3.8-flash-tts',
+  ttsPrimary: 'gemini-3.8-flash-tts',
+  ttsFallback: 'gemini-3.8-flash-lite-tts',
   ttsVoice: 'Kore',
+};
+
+export const TTS_VOICE_BY_LANG = {
+  en: 'Kore',
+  de: 'de-de-advisor-3',
+  hi: 'hi-in-advisor-1',
 };
 
 export const FAST_GEN_CONFIG = { thinking_level: 'minimal' };

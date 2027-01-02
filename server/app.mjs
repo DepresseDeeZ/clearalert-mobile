@@ -13,6 +13,7 @@ import {
   PADERBORN_REFERENCE_SHELTERS,
   SAFETY_POLICY,
   TTS_STYLE_BY_LANG,
+  TTS_VOICE_BY_LANG,
 } from './config.mjs';
 import {
   fetchWithRetry,
@@ -206,6 +207,11 @@ export function createApp(options = {}) {
   const aiBeta =
     options.aiBetaClient ??
     (hasGeminiKey ? new GoogleGenAI({ apiKey: geminiKey, httpOptions: { apiVersion: 'v1beta' } }) : null);
+  const aiTts =
+    options.aiBetaClient ??
+    (hasGeminiKey
+      ? new GoogleGenAI({ apiKey: geminiKey, httpOptions: { apiVersion: 'v1beta', retryOptions: { attempts: 1 } } })
+      : null);
   const fetchFn = options.fetchFn ?? fetchWithRetry;
   const disableExternalFallbacks = Boolean(options.disableExternalFallbacks);
   const store = options.store ?? createStore({ persist: options.persistStore !== false });
@@ -277,6 +283,8 @@ export function createApp(options = {}) {
   const aiLimiter = createRateLimiter({ windowMs: 60_000, max: aiMax });
 
   const TTS_CACHE = new Map();
+  const SHELTER_CACHE = new Map();
+  const SHELTER_CACHE_TTL_MS = 30 * 60 * 1000;
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -291,6 +299,7 @@ export function createApp(options = {}) {
       ttsModel: MODELS.ttsPrimary,
       ttsFallbackModel: MODELS.ttsFallback,
       ttsVoice: MODELS.ttsVoice,
+      ttsVoices: TTS_VOICE_BY_LANG,
       safetyRuleCount: SAFETY_POLICY.length,
       timestamp: new Date().toISOString(),
     });
@@ -856,24 +865,45 @@ export function createApp(options = {}) {
     if (!coords.ok) return res.status(400).json({ ok: false, error: coords.error, shelters: [], requestId: req.requestId });
     const { lat, lon } = coords;
     const fetchedAt = new Date().toISOString();
+    const cacheKey = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+
+    const saveShelterCache = (payload) => {
+      if (disableExternalFallbacks) return;
+      if (SHELTER_CACHE.size >= 100) {
+        const oldest = SHELTER_CACHE.keys().next().value;
+        if (oldest) SHELTER_CACHE.delete(oldest);
+      }
+      SHELTER_CACHE.set(cacheKey, { expiresAt: Date.now() + SHELTER_CACHE_TTL_MS, payload });
+    };
+
+    if (!disableExternalFallbacks) {
+      const cached = SHELTER_CACHE.get(cacheKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return res.json({ ...cached.payload, cached: true });
+      }
+    }
 
     if (hasMapsKey && !disableExternalFallbacks) {
       try {
-        const resp = await fetchFn('https://places.googleapis.com/v1/places:searchNearby', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': mapsKey,
-            'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.types',
-          },
-          body: JSON.stringify({
-            includedTypes: ['hospital', 'fire_station', 'community_center'],
-            maxResultCount: 6,
-            locationRestriction: {
-              circle: { center: { latitude: lat, longitude: lon }, radius: 5000 },
+        const resp = await fetchFn(
+          'https://places.googleapis.com/v1/places:searchNearby',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': mapsKey,
+              'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.types',
             },
-          }),
-        });
+            body: JSON.stringify({
+              includedTypes: ['hospital', 'fire_station', 'community_center'],
+              maxResultCount: 6,
+              locationRestriction: {
+                circle: { center: { latitude: lat, longitude: lon }, radius: 5000 },
+              },
+            }),
+          },
+          { timeoutMs: 4500, retries: 0 }
+        );
         if (resp.ok) {
           const data = await resp.json();
           const raw = (data.places || []).map((p) => {
@@ -896,14 +926,16 @@ export function createApp(options = {}) {
           });
           const valid = filterSheltersByProximity(raw, lat, lon);
           if (valid.length > 0) {
-            return res.json({
+            const payload = {
               ok: true,
               available: true,
               source: 'Google Maps Places API',
               fetchedAt,
               center: { lat, lon },
               shelters: valid,
-            });
+            };
+            saveShelterCache(payload);
+            return res.json(payload);
           }
         }
       } catch {
@@ -912,49 +944,139 @@ export function createApp(options = {}) {
     }
 
     if (!disableExternalFallbacks) {
-      try {
-        const query = `[out:json][timeout:5];(
-          node["amenity"="hospital"](around:5000,${lat},${lon});
-          node["amenity"="fire_station"](around:5000,${lat},${lon});
-          node["amenity"="shelter"](around:5000,${lat},${lon});
-        );out body 10;`;
-        const resp = await fetchFn('https://overpass-api.de/api/interpreter', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: `data=${encodeURIComponent(query)}`,
-        });
-        if (resp.ok) {
+      const overpassQuery = `[out:json][timeout:6];(
+        nwr["amenity"="hospital"](around:6000,${lat},${lon});
+        nwr["amenity"="fire_station"](around:6000,${lat},${lon});
+        nwr["amenity"="shelter"](around:6000,${lat},${lon});
+        nwr["amenity"="community_centre"](around:6000,${lat},${lon});
+      );out center 18;`;
+      const overpassMirrors = [
+        'https://overpass-api.de/api/interpreter',
+        'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+      ];
+      for (const mirrorUrl of overpassMirrors) {
+        try {
+          const resp = await fetchFn(
+            mirrorUrl,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'User-Agent': 'ClearAlertGlobal/2.0 (https://clearalert.umangraval.me)',
+              },
+              body: `data=${encodeURIComponent(overpassQuery)}`,
+            },
+            { timeoutMs: 6000, retries: 0 }
+          );
+          if (!resp.ok) continue;
           const data = await resp.json();
+          const seen = new Set();
           const raw = (data.elements || [])
             .filter((el) => el.tags?.name)
-            .map((el) => ({
-              id: `osm-${el.id}`,
-              name: el.tags.name,
-              type:
-                el.tags.amenity === 'hospital'
-                  ? 'hospital'
-                  : el.tags.amenity === 'fire_station'
-                  ? 'fire_station'
-                  : 'shelter',
-              lat: el.lat,
-              lon: el.lon,
-              address:
-                [el.tags['addr:street'], el.tags['addr:housenumber']].filter(Boolean).join(' ') ||
-                'OpenStreetMap location',
-              note: 'OpenStreetMap verified facility',
-              verification: 'live-openstreetmap',
-            }));
-          const valid = filterSheltersByProximity(raw, lat, lon).slice(0, 6);
+            .map((el) => {
+              const elLat = Number(el.lat ?? el.center?.lat);
+              const elLon = Number(el.lon ?? el.center?.lon);
+              return {
+                id: `osm-${el.type || 'n'}-${el.id}`,
+                name: el.tags.name,
+                type:
+                  el.tags.amenity === 'hospital'
+                    ? 'hospital'
+                    : el.tags.amenity === 'fire_station'
+                    ? 'fire_station'
+                    : 'shelter',
+                lat: elLat,
+                lon: elLon,
+                address:
+                  [el.tags['addr:street'], el.tags['addr:housenumber']].filter(Boolean).join(' ') ||
+                  'OpenStreetMap location',
+                note: 'OpenStreetMap verified facility',
+                verification: 'live-openstreetmap',
+              };
+            })
+            .filter((item) => {
+              const norm = String(item.name).trim().toLowerCase();
+              if (seen.has(norm)) return false;
+              seen.add(norm);
+              return Number.isFinite(item.lat) && Number.isFinite(item.lon);
+            });
+          const valid = filterSheltersByProximity(raw, lat, lon).slice(0, 8);
           if (valid.length > 0) {
-            return res.json({
+            const payload = {
               ok: true,
               available: true,
               source: 'OpenStreetMap Overpass API',
               fetchedAt,
               center: { lat, lon },
               shelters: valid,
-            });
+            };
+            saveShelterCache(payload);
+            return res.json(payload);
           }
+        } catch {
+          // try next Overpass mirror
+        }
+      }
+
+      // Tertiary live fallback: bounded OpenStreetMap Nominatim search
+      try {
+        const delta = 0.08;
+        const viewbox = `${(lon - delta).toFixed(4)},${(lat + delta).toFixed(4)},${(lon + delta).toFixed(4)},${(lat - delta).toFixed(4)}`;
+        const nomHeaders = { 'User-Agent': 'ClearAlert/2.0 (https://clearalert.umangraval.me)' };
+        const [hospRes, fireRes] = await Promise.allSettled([
+          fetchFn(
+            `https://nominatim.openstreetmap.org/search?format=json&q=hospital&viewbox=${viewbox}&bounded=1&limit=6`,
+            { headers: nomHeaders },
+            { timeoutMs: 5000, retries: 0 }
+          ).then((r) => (r.ok ? r.json() : [])),
+          fetchFn(
+            `https://nominatim.openstreetmap.org/search?format=json&q=fire%20station&viewbox=${viewbox}&bounded=1&limit=4`,
+            { headers: nomHeaders },
+            { timeoutMs: 5000, retries: 0 }
+          ).then((r) => (r.ok ? r.json() : [])),
+        ]);
+        const combined = [
+          ...(hospRes.status === 'fulfilled' && Array.isArray(hospRes.value)
+            ? hospRes.value.map((p) => ({ p, type: 'hospital' }))
+            : []),
+          ...(fireRes.status === 'fulfilled' && Array.isArray(fireRes.value)
+            ? fireRes.value.map((p) => ({ p, type: 'fire_station' }))
+            : []),
+        ];
+        const seenNom = new Set();
+        const rawNom = combined
+          .filter(({ p }) => p && (p.name || p.display_name))
+          .map(({ p, type }) => {
+            const name = String(p.name || String(p.display_name).split(',')[0]).trim();
+            return {
+              id: `nom-${p.osm_id || p.place_id}`,
+              name,
+              type,
+              lat: Number(p.lat),
+              lon: Number(p.lon),
+              address: String(p.display_name || 'OpenStreetMap location').split(',').slice(0, 3).join(',').trim(),
+              note: 'OpenStreetMap Nominatim verified facility',
+              verification: 'live-openstreetmap-nominatim',
+            };
+          })
+          .filter((item) => {
+            const norm = item.name.toLowerCase();
+            if (seenNom.has(norm)) return false;
+            seenNom.add(norm);
+            return Number.isFinite(item.lat) && Number.isFinite(item.lon);
+          });
+        const validNom = filterSheltersByProximity(rawNom, lat, lon).slice(0, 8);
+        if (validNom.length > 0) {
+          const payload = {
+            ok: true,
+            available: true,
+            source: 'OpenStreetMap Nominatim API',
+            fetchedAt,
+            center: { lat, lon },
+            shelters: validNom,
+          };
+          saveShelterCache(payload);
+          return res.json(payload);
         }
       } catch {
         // fall through to regional check
@@ -995,22 +1117,26 @@ export function createApp(options = {}) {
     }
     const mode = req.body?.mode === 'DRIVE' ? 'DRIVE' : 'WALK';
 
-    if (hasMapsKey) {
+    if (hasMapsKey && !disableExternalFallbacks) {
       try {
-        const resp = await fetchFn('https://routes.googleapis.com/directions/v2:computeRoutes', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Goog-Api-Key': mapsKey,
-            'X-Goog-FieldMask':
-              'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction',
+        const resp = await fetchFn(
+          'https://routes.googleapis.com/directions/v2:computeRoutes',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': mapsKey,
+              'X-Goog-FieldMask':
+                'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction',
+            },
+            body: JSON.stringify({
+              origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lon } } },
+              destination: { location: { latLng: { latitude: dest.lat, longitude: dest.lon } } },
+              travelMode: mode,
+            }),
           },
-          body: JSON.stringify({
-            origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lon } } },
-            destination: { location: { latLng: { latitude: dest.lat, longitude: dest.lon } } },
-            travelMode: mode,
-          }),
-        });
+          { timeoutMs: 4500, retries: 0 }
+        );
         if (resp.ok) {
           const data = await resp.json();
           const r = data.routes?.[0];
@@ -1026,6 +1152,39 @@ export function createApp(options = {}) {
               distanceKm: Number(((r.distanceMeters || 0) / 1000).toFixed(2)),
               durationMin: Math.max(1, Math.round(parseInt(String(r.duration || '60s'), 10) / 60)),
               encodedPolyline: r.polyline?.encodedPolyline || null,
+              steps,
+            });
+          }
+        }
+      } catch {
+        // fall through to OSRM
+      }
+    }
+
+    if (!disableExternalFallbacks) {
+      try {
+        const profile = mode === 'DRIVE' ? 'driving' : 'foot';
+        const osrmUrl = `https://router.project-osrm.org/route/v1/${profile}/${origin.lon},${origin.lat};${dest.lon},${dest.lat}?overview=full&geometries=polyline&steps=true`;
+        const resp = await fetchFn(
+          osrmUrl,
+          { headers: { 'User-Agent': 'ClearAlertGlobal/2.0 (https://clearalert.umangraval.me)' } },
+          { timeoutMs: 5000, retries: 0 }
+        );
+        if (resp.ok) {
+          const data = await resp.json();
+          const r = data.routes?.[0];
+          if (r && r.geometry) {
+            const steps = (r.legs?.[0]?.steps || []).slice(0, 6).map((st) => ({
+              distanceMeters: Math.round(st.distance || 0),
+              maneuver: String(st.maneuver?.type || 'STRAIGHT').toUpperCase(),
+              instructions: [st.maneuver?.type, st.name].filter(Boolean).join(' onto ').trim() || 'Continue on route',
+            }));
+            return res.json({
+              ok: true,
+              source: 'OpenStreetMap OSRM Street Routing',
+              distanceKm: Number(((r.distance || 0) / 1000).toFixed(2)),
+              durationMin: Math.max(1, Math.round((r.duration || 60) / 60)),
+              encodedPolyline: r.geometry,
               steps,
             });
           }
@@ -1510,13 +1669,13 @@ Return JSON only:
     });
   });
 
-  // Verified Gemini 3.8 TTS (Flash-Lite primary + Flash fallback, Kore voice, clarity speech_metadata)
+  // Verified Gemini 3.8 TTS (Flash primary + Flash-Lite fallback, native voices per language, fail-fast on 429)
   app.post('/api/tts', aiLimiter, async (req, res) => {
     const { text, language } = req.body || {};
     if (!text || typeof text !== 'string' || !text.trim()) {
       return res.status(400).json({ ok: false, error: 'Missing required text.', requestId: req.requestId });
     }
-    if (!aiBeta) {
+    if (!aiTts) {
       return res.json({
         ok: false,
         mode: 'unavailable',
@@ -1527,8 +1686,9 @@ Return JSON only:
     }
 
     const lang = validateLanguage(language);
+    const preferredVoice = TTS_VOICE_BY_LANG[lang] || MODELS.ttsVoice;
     const cleanText = sanitizeUntrustedText(text, 1200).replace(/\s+/g, ' ').trim();
-    const key = `${lang}:${MODELS.ttsVoice}:${cleanText}`;
+    const key = `${lang}:${preferredVoice}:${cleanText}`;
     const diskDir =
       process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME
         ? path.join(os.tmpdir(), 'clearalert-tts-cache')
@@ -1558,7 +1718,7 @@ Return JSON only:
           const buf = fs.readFileSync(diskFile);
           if (buf.length > 44) {
             const b64 = buf.toString('base64');
-            TTS_CACHE.set(key, { mimeType: 'audio/wav', audioBase64: b64, model: 'cached-gemini', voice: MODELS.ttsVoice });
+            TTS_CACHE.set(key, { mimeType: 'audio/wav', audioBase64: b64, model: 'cached-gemini', voice: preferredVoice });
             res.setHeader('X-ClearAlert-TTS-Cache', 'hit');
             res.setHeader('X-ClearAlert-TTS-Model', 'cached-gemini');
             return res.json({
@@ -1566,7 +1726,7 @@ Return JSON only:
               mode: 'live-tts',
               cached: true,
               model: 'cached-gemini',
-              voice: MODELS.ttsVoice,
+              voice: preferredVoice,
               latencyMs: 0,
               mimeType: 'audio/wav',
               audioBase64: b64,
@@ -1582,81 +1742,101 @@ Return JSON only:
 
     const style = TTS_STYLE_BY_LANG[lang];
     let lastReason = 'No audio returned by model.';
+    let sawRateLimit = false;
+    let attempts = 0;
 
     for (const model of [MODELS.ttsPrimary, MODELS.ttsFallback]) {
-      let timer;
-      try {
-        const startedAt = Date.now();
-        const response = await Promise.race([
-          aiBeta.interactions.create({
-            model,
-            input: [
-              {
-                type: 'user_input',
-                content: [
-                  {
-                    type: 'text',
-                    text: cleanText,
-                    annotations: [{ type: 'speech_metadata', style }],
-                  },
-                ],
+      const voicesToTry = preferredVoice === MODELS.ttsVoice ? [preferredVoice] : [preferredVoice, MODELS.ttsVoice];
+      for (const voice of voicesToTry) {
+        attempts += 1;
+        let timer;
+        try {
+          const startedAt = Date.now();
+          const response = await Promise.race([
+            aiTts.interactions.create({
+              model,
+              input: [
+                {
+                  type: 'user_input',
+                  content: [
+                    {
+                      type: 'text',
+                      text: cleanText,
+                      annotations: [{ type: 'speech_metadata', style }],
+                    },
+                  ],
+                },
+              ],
+              response_format: { type: 'audio', mime_type: 'audio/wav' },
+              generation_config: {
+                speech_config: [{ voice }],
               },
-            ],
-            response_format: { type: 'audio' },
-            generation_config: {
-              speech_config: [{ voice: MODELS.ttsVoice }],
-            },
-          }),
-          new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(`${model}: timed out after 8000ms`)), 8000);
-          }),
-        ]);
-        clearTimeout(timer);
-        if (response.output_audio?.data) {
-          const mimeType = response.output_audio.mime_type || 'audio/wav';
-          const latencyMs = Date.now() - startedAt;
-          if (TTS_CACHE.size > 40) {
-            const oldest = TTS_CACHE.keys().next().value;
-            if (oldest) TTS_CACHE.delete(oldest);
-          }
-          TTS_CACHE.set(key, { mimeType, audioBase64: response.output_audio.data, model, voice: MODELS.ttsVoice });
-          if (options.persistStore !== false) {
-            try {
-              fs.mkdirSync(diskDir, { recursive: true });
-              fs.writeFileSync(diskFile, Buffer.from(response.output_audio.data, 'base64'));
-            } catch {
-              // ignore disk write errors
+            }),
+            new Promise((_, reject) => {
+              timer = setTimeout(() => reject(new Error(`${model}: timed out after 12000ms`)), 12000);
+            }),
+          ]);
+          clearTimeout(timer);
+          if (response.output_audio?.data) {
+            const mimeType = response.output_audio.mime_type || 'audio/wav';
+            const latencyMs = Date.now() - startedAt;
+            if (TTS_CACHE.size > 40) {
+              const oldest = TTS_CACHE.keys().next().value;
+              if (oldest) TTS_CACHE.delete(oldest);
             }
+            TTS_CACHE.set(key, { mimeType, audioBase64: response.output_audio.data, model, voice });
+            if (options.persistStore !== false) {
+              try {
+                fs.mkdirSync(diskDir, { recursive: true });
+                fs.writeFileSync(diskFile, Buffer.from(response.output_audio.data, 'base64'));
+              } catch {
+                // ignore disk write errors
+              }
+            }
+            res.setHeader('X-ClearAlert-TTS-Cache', 'miss');
+            res.setHeader('X-ClearAlert-TTS-Model', model);
+            return res.json({
+              ok: true,
+              mode: 'live-tts',
+              cached: false,
+              model,
+              voice,
+              latencyMs,
+              mimeType,
+              audioBase64: response.output_audio.data,
+              language: lang,
+              requestId: req.requestId,
+            });
           }
-          res.setHeader('X-ClearAlert-TTS-Cache', 'miss');
-          res.setHeader('X-ClearAlert-TTS-Model', model);
-          return res.json({
-            ok: true,
-            mode: 'live-tts',
-            cached: false,
-            model,
-            voice: MODELS.ttsVoice,
-            latencyMs,
-            mimeType,
-            audioBase64: response.output_audio.data,
-            language: lang,
-            requestId: req.requestId,
-          });
-        }
-        lastReason = `${model}: no audio payload returned`;
-      } catch (err) {
-        clearTimeout(timer);
-        lastReason = err instanceof Error ? err.message : String(err);
-        if (process.env.NODE_ENV !== 'test') {
-          console.error(JSON.stringify({ event: 'tts_model_error', requestId: req.requestId, model, reason: lastReason }));
+          lastReason = `${model}: no audio payload returned`;
+          break;
+        } catch (err) {
+          clearTimeout(timer);
+          lastReason = err instanceof Error ? err.message : String(err);
+          if (/\b429\b|rate limit|quota exceeded|resource_exhausted/i.test(lastReason)) {
+            sawRateLimit = true;
+            if (process.env.NODE_ENV !== 'test') {
+              console.error(JSON.stringify({ event: 'tts_model_error', requestId: req.requestId, model, voice, reason: lastReason }));
+            }
+            break; // skip fallback voice on same quota-exhausted model
+          }
+          const isVoiceRejected = /\b400\b|voice|invalid/i.test(lastReason) && voice !== MODELS.ttsVoice;
+          if (process.env.NODE_ENV !== 'test') {
+            console.error(JSON.stringify({ event: 'tts_model_error', requestId: req.requestId, model, voice, reason: lastReason }));
+          }
+          if (!isVoiceRejected) break;
         }
       }
     }
 
+    const rateLimited = sawRateLimit && attempts > 0;
     return res.status(502).json({
       ok: false,
       mode: 'unavailable',
-      reason: 'Gemini TTS is temporarily unavailable. Use readable text or device speech fallback.',
+      rateLimited,
+      reason: rateLimited
+        ? 'Gemini TTS daily quota reached on the server. Try again later or use a native device voice.'
+        : 'Gemini TTS is temporarily unavailable. Use readable text or device speech fallback.',
       detail: process.env.NODE_ENV === 'production' ? undefined : lastReason,
       fallbackSuggested: 'device-speech',
       requestId: req.requestId,

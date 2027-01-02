@@ -397,7 +397,7 @@ export async function askAboutAlert(payload: {
 export async function fetchGeminiVoiceAudio(
   text: string,
   language: string
-): Promise<{ ok: boolean; mimeType?: string; audioBase64?: string; model?: string }> {
+): Promise<{ ok: boolean; mimeType?: string; audioBase64?: string; model?: string; voice?: string; rateLimited?: boolean }> {
   try {
     const resp = await fetchWithTimeout(
       `${getApiBase()}/api/tts`,
@@ -406,19 +406,19 @@ export async function fetchGeminiVoiceAudio(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, language }),
       },
-      4500
+      16000
     );
-    if (!resp.ok) return { ok: false };
-    const data = await resp.json();
-    if (data.mode === 'live-tts' && data.audioBase64) {
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.mode === 'live-tts' && data.audioBase64) {
       return {
         ok: true,
         mimeType: data.mimeType || 'audio/wav',
         audioBase64: data.audioBase64,
         model: data.model,
+        voice: data.voice,
       };
     }
-    return { ok: false };
+    return { ok: false, rateLimited: Boolean(data?.rateLimited) };
   } catch {
     return { ok: false };
   }

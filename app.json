@@ -48,7 +48,8 @@
         {
           "locationWhenInUsePermission": "ClearAlert uses your location to fetch local official emergency alerts and nearby verified shelters."
         }
-      ]
+      ],
+      "./plugins/withWindowsAndroidFix"
     ]
   }
 }

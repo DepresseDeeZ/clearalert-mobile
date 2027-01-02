@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createApp } from './app.mjs';
-import { MODELS, SAFETY_POLICY } from './config.mjs';
+import { MODELS, SAFETY_POLICY, TTS_VOICE_BY_LANG } from './config.mjs';
 import { filterSheltersByProximity, validateImagePayload, wrapUntrustedAlert } from './safety.mjs';
 
 async function startTestServer(options = {}) {
@@ -377,5 +377,123 @@ test('auth register, duplicate check, login, token verify, account sync, and fam
     assert.equal(famBody.members[0].status, 'safe');
   } finally {
     await ctx.close();
+  }
+});
+
+test('shelters parses Overpass way+center results and route falls back to OSRM street polyline', async () => {
+  const mockFetch = async (url) => {
+    const s = String(url);
+    if (s.includes('overpass-api.de')) {
+      return new Response(
+        JSON.stringify({
+          elements: [
+            {
+              type: 'way',
+              id: 12345,
+              center: { lat: 34.055, lon: -118.24 },
+              tags: { amenity: 'hospital', name: 'LA General Test Hospital', 'addr:street': 'Main St' },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (s.includes('router.project-osrm.org')) {
+      return new Response(
+        JSON.stringify({
+          routes: [
+            {
+              distance: 820,
+              duration: 600,
+              geometry: '_p~iF~ps|U_ulLnnqC',
+              legs: [{ steps: [{ distance: 820, name: 'Main St', maneuver: { type: 'depart' } }] }],
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return new Response('', { status: 404 });
+  };
+  const ctx = await startTestServer({ geminiKey: '', mapsKey: '', fetchFn: mockFetch });
+  try {
+    const sRes = await fetch(`${ctx.baseUrl}/api/shelters?lat=34.0522&lon=-118.2437`);
+    assert.equal(sRes.status, 200);
+    const sBody = await sRes.json();
+    assert.equal(sBody.available, true);
+    assert.equal(sBody.source, 'OpenStreetMap Overpass API');
+    assert.equal(sBody.shelters.length, 1);
+    assert.equal(sBody.shelters[0].name, 'LA General Test Hospital');
+
+    const rRes = await fetch(`${ctx.baseUrl}/api/route`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ originLat: 34.0522, originLon: -118.2437, destLat: 34.055, destLon: -118.24, mode: 'WALK' }),
+    });
+    assert.equal(rRes.status, 200);
+    const rBody = await rRes.json();
+    assert.equal(rBody.source, 'OpenStreetMap OSRM Street Routing');
+    assert.equal(rBody.encodedPolyline, '_p~iF~ps|U_ulLnnqC');
+    assert.equal(rBody.durationMin, 10);
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('tts selects native German and Hindi voices from TTS_VOICE_BY_LANG and surfaces rateLimited cleanly', async () => {
+  const seen = [];
+  const fakeTts = {
+    interactions: {
+      create: async (req) => {
+        seen.push({ model: req.model, voice: req.generation_config?.speech_config?.[0]?.voice });
+        return { output_audio: { data: Buffer.alloc(64, 1).toString('base64'), mime_type: 'audio/wav' } };
+      },
+    },
+  };
+  const ctx = await startTestServer({ aiBetaClient: fakeTts, geminiKey: 'test-key-placeholder-1234', persistStore: false });
+  try {
+    const deRes = await fetch(`${ctx.baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Amtliche Warnung.', language: 'de' }),
+    });
+    assert.equal(deRes.status, 200);
+    const deBody = await deRes.json();
+    assert.equal(deBody.model, MODELS.ttsPrimary);
+    assert.equal(deBody.voice, TTS_VOICE_BY_LANG.de);
+
+    const hiRes = await fetch(`${ctx.baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'सरकारी चेतावनी।', language: 'hi' }),
+    });
+    assert.equal(hiRes.status, 200);
+    const hiBody = await hiRes.json();
+    assert.equal(hiBody.voice, TTS_VOICE_BY_LANG.hi);
+    assert.equal(seen[0].voice, 'de-de-advisor-3');
+    assert.equal(seen[1].voice, 'hi-in-advisor-1');
+  } finally {
+    await ctx.close();
+  }
+
+  const limitedTts = {
+    interactions: {
+      create: async () => {
+        throw new Error('429 Rate limit exceeded for model');
+      },
+    },
+  };
+  const ctx2 = await startTestServer({ aiBetaClient: limitedTts, geminiKey: 'test-key-placeholder-1234', persistStore: false });
+  try {
+    const res = await fetch(`${ctx2.baseUrl}/api/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Test quota message.', language: 'de' }),
+    });
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.equal(body.rateLimited, true);
+  } finally {
+    await ctx2.close();
   }
 });
