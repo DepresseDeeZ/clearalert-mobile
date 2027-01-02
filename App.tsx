@@ -32,6 +32,7 @@ import { TourTarget, TourTargetProvider } from './src/lib/tourContext';
 import { detectGpsRegion } from './src/lib/geo';
 import { supabase } from './src/lib/supabase';
 import { ScalePressable } from './src/components/ScalePressable';
+import { LaunchSplashOverlay } from './src/components/LaunchSplashOverlay';
 import { WelcomeScreen } from './src/components/WelcomeScreen';
 import { SettingsSheet } from './src/components/SettingsSheet';
 import { AuthSheet, MobileAuthUser } from './src/components/AuthSheet';
@@ -51,6 +52,7 @@ const STATE_KEY = '@clearalert_state_v3';
 export default function App() {
   const systemScheme = useColorScheme();
   const [appearance, setAppearance] = useState<AppearancePref>('system');
+  const [splashVisible, setSplashVisible] = useState(true);
   const [showWelcome, setShowWelcome] = useState(true);
   const [hydrated, setHydrated] = useState(false);
 
@@ -342,30 +344,21 @@ export default function App() {
     [palette, appearance]
   );
 
-  if (showWelcome) {
-    return (
-      <ThemeProvider value={themeCtx}>
-        <SafeAreaProvider>
-          <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
-          <WelcomeScreen
-            language={language}
-            onLanguageChange={setLanguage}
-            onContinue={() => {
-              setShowWelcome(false);
-              if (!tutorialSeen) setTutorialOpen(true);
-            }}
-          />
-        </SafeAreaProvider>
-      </ThemeProvider>
-    );
-  }
-
-  return (
-    <ThemeProvider value={themeCtx}>
-      <TourTargetProvider>
-        <SafeAreaProvider>
-          <SafeAreaView style={[styles.root, { backgroundColor: palette.bg }]} edges={['top']}>
-          <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
+  const mainContent = showWelcome ? (
+    <>
+      <StatusBar style={splashVisible ? 'light' : palette.mode === 'dark' ? 'light' : 'dark'} />
+      <WelcomeScreen
+        language={language}
+        onLanguageChange={setLanguage}
+        onContinue={() => {
+          setShowWelcome(false);
+          if (!tutorialSeen) setTutorialOpen(true);
+        }}
+      />
+    </>
+  ) : (
+    <SafeAreaView style={[styles.root, { backgroundColor: palette.bg }]} edges={['top']}>
+      <StatusBar style={splashVisible ? 'light' : palette.mode === 'dark' ? 'light' : 'dark'} />
 
           {/* Clean Apple navigation header */}
           <View style={styles.header}>
@@ -631,6 +624,14 @@ export default function App() {
             language={language}
           />
         </SafeAreaView>
+  );
+
+  return (
+    <ThemeProvider value={themeCtx}>
+      <TourTargetProvider>
+        <SafeAreaProvider>
+          {mainContent}
+          {splashVisible && <LaunchSplashOverlay onFinish={() => setSplashVisible(false)} />}
         </SafeAreaProvider>
       </TourTargetProvider>
     </ThemeProvider>

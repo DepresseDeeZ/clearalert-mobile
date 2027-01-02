@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   ScrollView,
@@ -59,10 +60,17 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
     }
     setGoogleLoading(true);
     try {
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+      const { data: oauthData, error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: 'google',
+        options: {
+          skipBrowserRedirect: Platform.OS !== 'web',
+        },
       });
-      if (oauthError) setError(oauthError.message);
+      if (oauthError) {
+        setError(oauthError.message);
+      } else if (Platform.OS !== 'web' && oauthData?.url) {
+        await Linking.openURL(oauthData.url);
+      }
     } catch {
       setError('Could not start Google Sign-In right now.');
     } finally {
