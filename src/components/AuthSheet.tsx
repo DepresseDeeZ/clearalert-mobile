@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CheckCircle2, LogOut, Shield } from 'lucide-react-native';
 import { getApiBase } from '../lib/api';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
 
@@ -47,7 +48,27 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const handleGoogleSignIn = async () => {
+    setError('');
+    if (!isSupabaseConfigured || !supabase) {
+      setError('Google Sign-In needs EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY connected to a Supabase project. You can use email sign-in below right now.');
+      return;
+    }
+    setGoogleLoading(true);
+    try {
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+      });
+      if (oauthError) setError(oauthError.message);
+    } catch {
+      setError('Could not start Google Sign-In right now.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async () => {
     setError('');
@@ -138,6 +159,24 @@ export const AuthSheet: React.FC<AuthSheetProps> = ({
               </View>
             ) : (
               <View style={[styles.card, { backgroundColor: c.surface }]}>
+                <ScalePressable
+                  onPress={handleGoogleSignIn}
+                  style={[styles.googleBtn, { borderColor: c.separatorOpaque, backgroundColor: c.bg, opacity: googleLoading ? 0.6 : 1 }]}
+                >
+                  <View style={styles.googleBadge}>
+                    <Text style={styles.googleBadgeText}>G</Text>
+                  </View>
+                  <Text style={[styles.googleText, { color: c.label }]}>
+                    {googleLoading ? 'Opening Google...' : 'Continue with Google'}
+                  </Text>
+                </ScalePressable>
+
+                <View style={styles.orRow}>
+                  <View style={[styles.orLine, { backgroundColor: c.separator }]} />
+                  <Text style={[TYPE.caption, { color: c.labelTertiary }]}>or with email</Text>
+                  <View style={[styles.orLine, { backgroundColor: c.separator }]} />
+                </View>
+
                 <View style={[styles.segmentWrap, { backgroundColor: c.fill }]}>
                   <ScalePressable
                     onPress={() => {
@@ -324,4 +363,25 @@ const styles = StyleSheet.create({
   },
   submitText: { fontSize: 15.5, fontWeight: '700' },
   secRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 2 },
+  googleBtn: {
+    minHeight: 46,
+    borderRadius: RADIUS.button,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 9,
+  },
+  googleBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleBadgeText: { fontSize: 12, fontWeight: '800', color: '#09090B' },
+  googleText: { fontSize: 14.5, fontWeight: '600' },
+  orRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth },
 });

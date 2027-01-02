@@ -406,7 +406,7 @@ export async function fetchGeminiVoiceAudio(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, language }),
       },
-      12000
+      4500
     );
     if (!resp.ok) return { ok: false };
     const data = await resp.json();

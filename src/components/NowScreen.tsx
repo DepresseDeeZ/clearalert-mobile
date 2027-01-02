@@ -19,6 +19,7 @@ import { lineHeightFor, RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { prefetchGeminiVoice, speakWithGemini, stopAllVoice } from '../lib/voice';
 import { ScalePressable } from './ScalePressable';
 import { ActionCountdown } from './ActionCountdown';
+import { TourTarget } from '../lib/tourContext';
 import { ChevronRight } from 'lucide-react-native';
 import { AnimatedStatusDot } from './ui/AnimatedStatusDot';
 import { AnimatedWeatherIcon, weatherLabel } from './ui/AnimatedWeatherIcon';
@@ -154,30 +155,32 @@ export const NowScreen: React.FC<NowScreenProps> = ({
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.blue} />}
       >
         {/* Segmented Apple-style mode selector */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modeRow}>
-          {modes.map((m) => {
-            const active = mode === m.id;
-            return (
-              <ScalePressable
-                key={m.id}
-                onPress={() => {
-                  setDoneIds({});
-                  stopAllVoice();
-                  setSpeaking(false);
-                  onModeChange(m.id);
-                }}
-                style={[
-                  styles.modeChip,
-                  { backgroundColor: active ? c.label : c.surface },
-                ]}
-              >
-                <Text style={[styles.modeChipText, { color: active ? c.bg : c.labelSecondary }]}>
-                  {m.label}
-                </Text>
-              </ScalePressable>
-            );
-          })}
-        </ScrollView>
+        <TourTarget id="now-live-btn">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modeRow}>
+            {modes.map((m) => {
+              const active = mode === m.id;
+              return (
+                <ScalePressable
+                  key={m.id}
+                  onPress={() => {
+                    setDoneIds({});
+                    stopAllVoice();
+                    setSpeaking(false);
+                    onModeChange(m.id);
+                  }}
+                  style={[
+                    styles.modeChip,
+                    { backgroundColor: active ? c.label : c.surface },
+                  ]}
+                >
+                  <Text style={[styles.modeChipText, { color: active ? c.bg : c.labelSecondary }]}>
+                    {m.label}
+                  </Text>
+                </ScalePressable>
+              );
+            })}
+          </ScrollView>
+        </TourTarget>
 
         {/* Hero Status Surface */}
         <View style={[styles.hero, { backgroundColor: c.surface }]}>
@@ -208,34 +211,42 @@ export const NowScreen: React.FC<NowScreenProps> = ({
 
           {/* Compact utility actions */}
           <View style={[styles.utilityRow, { borderTopColor: c.separator }]}>
-            <ScalePressable
-              onPress={() => onOpenOfficial(plan.summary, officialRaw, officialTitle, officialSource, !isLive)}
-              style={styles.utilityBtn}
-            >
-              <ShieldCheck size={16} color={c.blue} strokeWidth={2} />
-              <Text style={[styles.utilityText, { color: c.blue }]}>{t.actions.officialText}</Text>
-            </ScalePressable>
+            <TourTarget id="now-official-btn">
+              <ScalePressable
+                onPress={() => onOpenOfficial(plan.summary, officialRaw, officialTitle, officialSource, !isLive)}
+                style={styles.utilityBtn}
+              >
+                <ShieldCheck size={16} color={c.blue} strokeWidth={2} />
+                <Text style={[styles.utilityText, { color: c.blue }]}>{t.actions.officialText}</Text>
+              </ScalePressable>
+            </TourTarget>
 
-            <ScalePressable onPress={onOpenMap} style={styles.utilityBtn}>
-              <MapPin size={16} color={c.blue} strokeWidth={2} />
-              <Text style={[styles.utilityText, { color: c.blue }]}>{t.actions.openMap}</Text>
-            </ScalePressable>
+            <TourTarget id="now-map-btn">
+              <ScalePressable onPress={onOpenMap} style={styles.utilityBtn}>
+                <MapPin size={16} color={c.blue} strokeWidth={2} />
+                <Text style={[styles.utilityText, { color: c.blue }]}>{t.actions.openMap}</Text>
+              </ScalePressable>
+            </TourTarget>
 
-            <ScalePressable onPress={toggleSpeak} style={styles.utilityBtn}>
-              {speaking ? (
-                <Square size={14} color={c.red} fill={c.red} />
-              ) : (
-                <Volume2 size={16} color={c.labelSecondary} strokeWidth={2} />
-              )}
-              <Text style={[styles.utilityText, { color: speaking ? c.red : c.labelSecondary }]}>
-                {speaking ? t.actions.stop : t.actions.listen}
-              </Text>
-            </ScalePressable>
+            <TourTarget id="now-listen-btn">
+              <ScalePressable onPress={toggleSpeak} style={styles.utilityBtn}>
+                {speaking ? (
+                  <Square size={14} color={c.red} fill={c.red} />
+                ) : (
+                  <Volume2 size={16} color={c.labelSecondary} strokeWidth={2} />
+                )}
+                <Text style={[styles.utilityText, { color: speaking ? c.red : c.labelSecondary }]}>
+                  {speaking ? t.actions.stop : t.actions.listen}
+                </Text>
+              </ScalePressable>
+            </TourTarget>
 
-            <ScalePressable onPress={onOpenSensors} style={styles.utilityBtn}>
-              <Activity size={16} color={c.labelSecondary} strokeWidth={2} />
-              <Text style={[styles.utilityText, { color: c.labelSecondary }]}>{t.actions.sensors}</Text>
-            </ScalePressable>
+            <TourTarget id="now-sensors-btn">
+              <ScalePressable onPress={onOpenSensors} style={styles.utilityBtn}>
+                <Activity size={16} color={c.labelSecondary} strokeWidth={2} />
+                <Text style={[styles.utilityText, { color: c.labelSecondary }]}>{t.actions.sensors}</Text>
+              </ScalePressable>
+            </TourTarget>
           </View>
         </View>
 
@@ -337,29 +348,31 @@ export const NowScreen: React.FC<NowScreenProps> = ({
       </ScrollView>
 
       {/* Primary Action Bar seated cleanly with bottom scrim so no text peeks behind tabs */}
-      <View style={[styles.actionScrim, { backgroundColor: c.bg, borderTopColor: c.separator }]}>
-        <View style={styles.actionBarRow}>
-          <ScalePressable
-            onPress={() => Linking.openURL(`tel:${region?.primaryEmergency || '112'}`)}
-            style={[styles.callBtn, { backgroundColor: c.red }]}
-            accessibilityLabel={`Call ${region?.primaryEmergency || '112'}`}
-          >
-            <Phone size={18} color="#FFFFFF" strokeWidth={2.3} />
-            <Text style={styles.callText}>
-              {region ? `${language === 'hi' ? 'कॉल' : language === 'de' ? 'Notruf' : 'Call'} ${region.primaryEmergency}` : t.actions.call112}
-            </Text>
-          </ScalePressable>
+      <TourTarget id="now-ask-btn">
+        <View style={[styles.actionScrim, { backgroundColor: c.bg, borderTopColor: c.separator }]}>
+          <View style={styles.actionBarRow}>
+            <ScalePressable
+              onPress={() => Linking.openURL(`tel:${region?.primaryEmergency || '112'}`)}
+              style={[styles.callBtn, { backgroundColor: c.red }]}
+              accessibilityLabel={`Call ${region?.primaryEmergency || '112'}`}
+            >
+              <Phone size={18} color="#FFFFFF" strokeWidth={2.3} />
+              <Text style={styles.callText}>
+                {region ? `${language === 'hi' ? 'कॉल' : language === 'de' ? 'Notruf' : 'Call'} ${region.primaryEmergency}` : t.actions.call112}
+              </Text>
+            </ScalePressable>
 
-          <ScalePressable
-            onPress={() => onOpenAsk(officialTitle, officialRaw)}
-            style={[styles.askBtn, { backgroundColor: c.surface, borderColor: c.separatorOpaque }]}
-            accessibilityLabel={t.actions.askVoice}
-          >
-            <Mic size={18} color={c.label} strokeWidth={2.2} />
-            <Text style={[styles.askText, { color: c.label }]}>{t.actions.askVoice}</Text>
-          </ScalePressable>
+            <ScalePressable
+              onPress={() => onOpenAsk(officialTitle, officialRaw)}
+              style={[styles.askBtn, { backgroundColor: c.surface, borderColor: c.separatorOpaque }]}
+              accessibilityLabel={t.actions.askVoice}
+            >
+              <Mic size={18} color={c.label} strokeWidth={2.2} />
+              <Text style={[styles.askText, { color: c.label }]}>{t.actions.askVoice}</Text>
+            </ScalePressable>
+          </View>
         </View>
-      </View>
+      </TourTarget>
     </View>
   );
 };

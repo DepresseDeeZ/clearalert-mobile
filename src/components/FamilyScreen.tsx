@@ -6,6 +6,7 @@ import { getApiBase } from '../lib/api';
 import { COPY } from '../lib/i18n';
 import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
+import { TourTarget } from '../lib/tourContext';
 
 interface FamilyScreenProps {
   members: HouseholdMember[];
@@ -103,41 +104,45 @@ export const FamilyScreen: React.FC<FamilyScreenProps> = ({
           {safeCount}/{members.length} {t.safeSuffix}
           {helpCount > 0 ? `, ${helpCount} ${t.needsHelpSuffix}` : ''}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-          <TextInput
-            value={codeInput}
-            onChangeText={(v) => setCodeInput(v.toUpperCase())}
-            placeholder="CA-4829"
-            maxLength={12}
-            placeholderTextColor={c.labelTertiary}
-            style={[styles.input, { flex: 1, minHeight: 38, color: c.label, borderColor: c.separatorOpaque, backgroundColor: c.bg }]}
-          />
-          <ScalePressable
-            onPress={() => syncWithServer(codeInput)}
-            style={[styles.actionPill, { backgroundColor: c.fill, minHeight: 38 }]}
-          >
-            <Text style={[styles.pillText, { color: c.label }]}>Join</Text>
-          </ScalePressable>
-          <ScalePressable
-            onPress={() => syncWithServer(activeCode, members)}
-            style={[styles.actionPill, { backgroundColor: c.blueBg, minHeight: 38 }]}
-          >
-            <Text style={[styles.pillText, { color: c.blue }]}>Sync</Text>
-          </ScalePressable>
-        </View>
+        <TourTarget id="family-room">
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <TextInput
+              value={codeInput}
+              onChangeText={(v) => setCodeInput(v.toUpperCase())}
+              placeholder="CA-4829"
+              maxLength={12}
+              placeholderTextColor={c.labelTertiary}
+              style={[styles.input, { flex: 1, minHeight: 38, color: c.label, borderColor: c.separatorOpaque, backgroundColor: c.bg }]}
+            />
+            <ScalePressable
+              onPress={() => syncWithServer(codeInput)}
+              style={[styles.actionPill, { backgroundColor: c.fill, minHeight: 38 }]}
+            >
+              <Text style={[styles.pillText, { color: c.label }]}>Join</Text>
+            </ScalePressable>
+            <ScalePressable
+              onPress={() => syncWithServer(activeCode, members)}
+              style={[styles.actionPill, { backgroundColor: c.blueBg, minHeight: 38 }]}
+            >
+              <Text style={[styles.pillText, { color: c.blue }]}>Sync</Text>
+            </ScalePressable>
+          </View>
+        </TourTarget>
 
         <View style={styles.topBtns}>
           <ScalePressable onPress={shareSummary} style={[styles.actionPill, { backgroundColor: c.blueBg }]}>
             <Share2 size={15} color={c.blue} strokeWidth={2.1} />
             <Text style={[styles.pillText, { color: c.blue }]}>{t.shareStatus}</Text>
           </ScalePressable>
-          <ScalePressable
-            onPress={() => setShowAdd((v) => !v)}
-            style={[styles.actionPill, { backgroundColor: c.fill }]}
-          >
-            <Plus size={15} color={c.label} strokeWidth={2.2} />
-            <Text style={[styles.pillText, { color: c.label }]}>{t.addMember}</Text>
-          </ScalePressable>
+          <TourTarget id="family-add-btn">
+            <ScalePressable
+              onPress={() => setShowAdd((v) => !v)}
+              style={[styles.actionPill, { backgroundColor: c.fill }]}
+            >
+              <Plus size={15} color={c.label} strokeWidth={2.2} />
+              <Text style={[styles.pillText, { color: c.label }]}>{t.addMember}</Text>
+            </ScalePressable>
+          </TourTarget>
         </View>
       </View>
 

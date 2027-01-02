@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import { GoogleGenAI } from '@google/genai';
@@ -667,8 +669,29 @@ export function createApp(options = {}) {
 
   app.get('/api/news', async (req, res) => {
     const city = sanitizeUntrustedText(req.query.city || 'Los Angeles', 80);
-    const q = encodeURIComponent(`${city} weather storm flood warning`);
-    const rssUrl = `https://news.google.com/rss/search?q=${q}&hl=en-US&gl=US&ceid=US:en`;
+    const rawCountry = String(req.query.country || '').trim().toUpperCase();
+    const countryMap = {
+      US: { gl: 'US', hl: 'en-US', ceid: 'US:en', label: 'United States' },
+      DE: { gl: 'DE', hl: req.query.lang === 'de' ? 'de' : 'en-DE', ceid: req.query.lang === 'de' ? 'DE:de' : 'DE:en', label: 'Germany' },
+      IN: { gl: 'IN', hl: req.query.lang === 'hi' ? 'hi' : 'en-IN', ceid: req.query.lang === 'hi' ? 'IN:hi' : 'IN:en', label: 'India' },
+      GB: { gl: 'GB', hl: 'en-GB', ceid: 'GB:en', label: 'United Kingdom' },
+      CA: { gl: 'CA', hl: 'en-CA', ceid: 'CA:en', label: 'Canada' },
+      AU: { gl: 'AU', hl: 'en-AU', ceid: 'AU:en', label: 'Australia' },
+      NZ: { gl: 'NZ', hl: 'en-NZ', ceid: 'NZ:en', label: 'New Zealand' },
+      JP: { gl: 'JP', hl: 'en-JP', ceid: 'JP:en', label: 'Japan' },
+      FR: { gl: 'FR', hl: 'fr', ceid: 'FR:fr', label: 'France' },
+      BR: { gl: 'BR', hl: 'pt-BR', ceid: 'BR:pt-419', label: 'Brazil' },
+    };
+    const isIso2 = /^[A-Z]{2}$/.test(rawCountry);
+    const edition = countryMap[rawCountry] || (isIso2
+      ? { gl: rawCountry, hl: 'en', ceid: `${rawCountry}:en`, label: rawCountry }
+      : { gl: 'US', hl: 'en-US', ceid: 'US:en', label: 'United States' });
+    const countryTerm = countryMap[rawCountry]?.label || (isIso2 ? rawCountry : '');
+    const searchClause = countryTerm
+      ? `"${city}" "${countryTerm}" (weather OR storm OR flood OR earthquake OR wildfire OR warning) when:7d`
+      : `"${city}" (weather OR storm OR flood OR earthquake OR wildfire OR warning) when:7d`;
+    const q = encodeURIComponent(searchClause);
+    const rssUrl = `https://news.google.com/rss/search?q=${q}&hl=${edition.hl}&gl=${edition.gl}&ceid=${edition.ceid}`;
     try {
       const resp = await fetchFn(rssUrl, {
         headers: {
@@ -678,7 +701,7 @@ export function createApp(options = {}) {
       }, { timeoutMs: 8000, retries: 1 });
       if (!resp.ok) return res.status(502).json({ ok: false, error: 'News feed unavailable.', articles: [] });
       const xml = await resp.text();
-      const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 8).map((m, idx) => {
+      const parseRss = (xmlStr) => [...xmlStr.matchAll(/<item>([\s\S]*?)<\/item>/g)].slice(0, 14).map((m, idx) => {
         const block = m[1];
         const titleRaw = decodeXmlEntities((block.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || '');
         const source = decodeXmlEntities((block.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || 'News');
@@ -695,7 +718,40 @@ export function createApp(options = {}) {
           publishedAt: pubDate ? new Date(pubDate).toISOString() : new Date().toISOString(),
         };
       });
-      res.json({ ok: true, source: 'Google News RSS', query: city, fetchedAt: new Date().toISOString(), articles: items });
+      const cityLower = city.toLowerCase();
+      let allItems = parseRss(xml);
+      let scope = 'city';
+      // If a smaller city has zero articles in 7 days, stay strictly inside the SAME country (never mix other countries)
+      if (allItems.length === 0 && countryTerm) {
+        const countryQ = encodeURIComponent(
+          req.query.lang === 'de' && edition.gl === 'DE'
+            ? `"${countryTerm}" (Wetter OR Unwetter OR Sturm OR Hochwasser OR Warnung) when:7d`
+            : `"${countryTerm}" (weather OR storm OR flood OR earthquake OR wildfire OR warning) when:7d`
+        );
+        const fallbackUrl = `https://news.google.com/rss/search?q=${countryQ}&hl=${edition.hl}&gl=${edition.gl}&ceid=${edition.ceid}`;
+        const fbResp = await fetchFn(fallbackUrl, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (compatible; ClearAlert/2.0)',
+            Accept: 'application/rss+xml, application/xml, text/xml',
+          },
+        }, { timeoutMs: 8000, retries: 0 });
+        if (fbResp.ok) {
+          allItems = parseRss(await fbResp.text());
+          scope = 'country';
+        }
+      }
+      // Prefer strictly matching local city articles so unrelated regions never crowd the list
+      const strictLocal = allItems.filter((a) => a.title.toLowerCase().includes(cityLower));
+      const items = (strictLocal.length >= 2 ? strictLocal : allItems).slice(0, 8);
+      res.json({
+        ok: true,
+        source: `Google News RSS (${edition.gl})`,
+        query: city,
+        countryCode: edition.gl,
+        scope,
+        fetchedAt: new Date().toISOString(),
+        articles: items,
+      });
     } catch {
       res.status(502).json({ ok: false, error: 'Could not reach news feed.', articles: [] });
     }
@@ -1369,10 +1425,15 @@ Return JSON only:
     }
 
     const lang = validateLanguage(language);
-    const cleanText = sanitizeUntrustedText(text, 1200);
+    const cleanText = sanitizeUntrustedText(text, 1200).replace(/\s+/g, ' ').trim();
     const key = `${lang}:${MODELS.ttsVoice}:${cleanText}`;
+    const diskDir = path.join(process.cwd(), 'server', '.data', 'tts-cache');
+    const hash = crypto.createHash('sha256').update(key).digest('hex').slice(0, 24);
+    const diskFile = path.join(diskDir, `${hash}.wav`);
     const hit = TTS_CACHE.get(key);
     if (hit) {
+      res.setHeader('X-ClearAlert-TTS-Cache', 'hit');
+      res.setHeader('X-ClearAlert-TTS-Model', hit.model);
       return res.json({
         ok: true,
         mode: 'live-tts',
@@ -1385,6 +1446,33 @@ Return JSON only:
         language: lang,
         requestId: req.requestId,
       });
+    }
+    if (options.persistStore !== false) {
+      try {
+        if (fs.existsSync(diskFile)) {
+          const buf = fs.readFileSync(diskFile);
+          if (buf.length > 44) {
+            const b64 = buf.toString('base64');
+            TTS_CACHE.set(key, { mimeType: 'audio/wav', audioBase64: b64, model: 'cached-gemini', voice: MODELS.ttsVoice });
+            res.setHeader('X-ClearAlert-TTS-Cache', 'hit');
+            res.setHeader('X-ClearAlert-TTS-Model', 'cached-gemini');
+            return res.json({
+              ok: true,
+              mode: 'live-tts',
+              cached: true,
+              model: 'cached-gemini',
+              voice: MODELS.ttsVoice,
+              latencyMs: 0,
+              mimeType: 'audio/wav',
+              audioBase64: b64,
+              language: lang,
+              requestId: req.requestId,
+            });
+          }
+        }
+      } catch {
+        // ignore cache read issues
+      }
     }
 
     const style = TTS_STYLE_BY_LANG[lang];
@@ -1415,7 +1503,7 @@ Return JSON only:
             },
           }),
           new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(`${model}: timed out after 12000ms`)), 12000);
+            timer = setTimeout(() => reject(new Error(`${model}: timed out after 8000ms`)), 8000);
           }),
         ]);
         clearTimeout(timer);
@@ -1427,6 +1515,16 @@ Return JSON only:
             if (oldest) TTS_CACHE.delete(oldest);
           }
           TTS_CACHE.set(key, { mimeType, audioBase64: response.output_audio.data, model, voice: MODELS.ttsVoice });
+          if (options.persistStore !== false) {
+            try {
+              fs.mkdirSync(diskDir, { recursive: true });
+              fs.writeFileSync(diskFile, Buffer.from(response.output_audio.data, 'base64'));
+            } catch {
+              // ignore disk write errors
+            }
+          }
+          res.setHeader('X-ClearAlert-TTS-Cache', 'miss');
+          res.setHeader('X-ClearAlert-TTS-Model', model);
           return res.json({
             ok: true,
             mode: 'live-tts',

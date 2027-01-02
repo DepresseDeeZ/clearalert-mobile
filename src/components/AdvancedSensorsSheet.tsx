@@ -19,6 +19,7 @@ interface AdvancedSensorsSheetProps {
   loading: boolean;
   language: Language;
   regionName?: string;
+  countryCode?: string;
 }
 
 interface NewsArticle {
@@ -37,6 +38,7 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
   loading,
   language,
   regionName = 'Los Angeles',
+  countryCode = 'US',
 }) => {
   const c = usePalette();
   const t = COPY[language];
@@ -50,7 +52,9 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
     if (!visible) return;
     let active = true;
     setNewsLoading(true);
-    fetch(`${getApiBase()}/api/news?city=${encodeURIComponent(cityQuery)}`)
+    fetch(
+      `${getApiBase()}/api/news?city=${encodeURIComponent(cityQuery)}&country=${encodeURIComponent(countryCode)}&lang=${encodeURIComponent(language)}`
+    )
       .then((r) => (r.ok ? r.json() : { articles: [] }))
       .then((d) => {
         if (active && Array.isArray(d.articles)) setNews(d.articles);
@@ -64,7 +68,7 @@ export const AdvancedSensorsSheet: React.FC<AdvancedSensorsSheetProps> = ({
     return () => {
       active = false;
     };
-  }, [visible, cityQuery]);
+  }, [visible, cityQuery, countryCode, language]);
 
   const weather = data?.weather || null;
   const hourly = data?.forecast?.hourly || [];

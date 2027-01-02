@@ -28,6 +28,9 @@ import {
 import { getLocalizedPlan, INITIAL_MEMBERS, INITIAL_SUPPLIES, REGION_PRESETS, RegionPreset } from './src/data/presets';
 import { COPY } from './src/lib/i18n';
 import { AppearancePref, RADIUS, resolvePalette, SPACE, ThemeProvider } from './src/lib/theme';
+import { TourTarget, TourTargetProvider } from './src/lib/tourContext';
+import { detectGpsRegion } from './src/lib/geo';
+import { supabase } from './src/lib/supabase';
 import { ScalePressable } from './src/components/ScalePressable';
 import { WelcomeScreen } from './src/components/WelcomeScreen';
 import { SettingsSheet } from './src/components/SettingsSheet';
@@ -198,6 +201,22 @@ export default function App() {
           })
           .catch(() => setSyncStatus('Offline: using local copy'));
       }
+      if (supabase) {
+        supabase.auth.onAuthStateChange((_event, session) => {
+          if (session?.user) {
+            const u = session.user;
+            setAuthUser({
+              id: u.id,
+              email: u.email || '',
+              displayName: String(
+                u.user_metadata?.full_name || u.user_metadata?.name || u.email?.split('@')[0] || 'User'
+              ),
+              familyCode: 'CA-4829',
+            });
+            setSyncStatus('Signed in with Google');
+          }
+        });
+      }
       if (cachedAlerts) setAlertSnapshot(cachedAlerts);
       if (cachedHaz) setHazards(cachedHaz);
       const cachedSh = await loadCachedShelters(initialRegion.lat, initialRegion.lon);
@@ -219,6 +238,28 @@ export default function App() {
       JSON.stringify({ language, regionId, customRegion, appearance, supplies, members, onboarded: !showWelcome })
     ).catch(() => {});
   }, [language, regionId, customRegion, appearance, supplies, members, showWelcome, hydrated]);
+
+  // Ask for live foreground location permission once when entering the app (so news & alerts match the user's region)
+  useEffect(() => {
+    if (!hydrated || showWelcome || Platform.OS === 'web') return;
+    let active = true;
+    AsyncStorage.getItem('@clearalert_gps_asked_v1')
+      .then((asked) => {
+        if (asked === '1' || !active) return;
+        AsyncStorage.setItem('@clearalert_gps_asked_v1', '1').catch(() => {});
+        detectGpsRegion().then((res) => {
+          if (active && res.ok) {
+            setCustomRegion(res.region);
+            setRegionId(res.region.id);
+            refreshAll(res.region);
+          }
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [hydrated, showWelcome, refreshAll]);
 
   useEffect(() => {
     if (!hydrated || !authToken || !authUser) return;
@@ -321,8 +362,9 @@ export default function App() {
 
   return (
     <ThemeProvider value={themeCtx}>
-      <SafeAreaProvider>
-        <SafeAreaView style={[styles.root, { backgroundColor: palette.bg }]} edges={['top']}>
+      <TourTargetProvider>
+        <SafeAreaProvider>
+          <SafeAreaView style={[styles.root, { backgroundColor: palette.bg }]} edges={['top']}>
           <StatusBar style={palette.mode === 'dark' ? 'light' : 'dark'} />
 
           {/* Clean Apple navigation header */}
@@ -333,46 +375,52 @@ export default function App() {
             </ScalePressable>
 
             <View style={styles.headerRight}>
-              <View style={[styles.langSwitch, { backgroundColor: palette.fill }]}>
-                {(['en', 'hi', 'de'] as Language[]).map((l) => {
-                  const active = language === l;
-                  return (
-                    <ScalePressable
-                      key={l}
-                      onPress={() => setLanguage(l)}
-                      style={[
-                        styles.langBtn,
-                        active && { backgroundColor: palette.surface },
-                      ]}
-                    >
-                      <Text
+              <TourTarget id="header-lang">
+                <View style={[styles.langSwitch, { backgroundColor: palette.fill }]}>
+                  {(['en', 'hi', 'de'] as Language[]).map((l) => {
+                    const active = language === l;
+                    return (
+                      <ScalePressable
+                        key={l}
+                        onPress={() => setLanguage(l)}
                         style={[
-                          styles.langText,
-                          { color: active ? palette.label : palette.labelSecondary },
+                          styles.langBtn,
+                          active && { backgroundColor: palette.surface },
                         ]}
                       >
-                        {l.toUpperCase()}
-                      </Text>
-                    </ScalePressable>
-                  );
-                })}
-              </View>
+                        <Text
+                          style={[
+                            styles.langText,
+                            { color: active ? palette.label : palette.labelSecondary },
+                          ]}
+                        >
+                          {l.toUpperCase()}
+                        </Text>
+                      </ScalePressable>
+                    );
+                  })}
+                </View>
+              </TourTarget>
 
-              <ScalePressable
-                onPress={() => setAuthOpen(true)}
-                style={[styles.settingsBtn, { backgroundColor: palette.surface }]}
-                accessibilityLabel="Open account"
-              >
-                <User size={18} color={authUser ? palette.green : palette.label} strokeWidth={2} />
-              </ScalePressable>
+              <TourTarget id="header-account">
+                <ScalePressable
+                  onPress={() => setAuthOpen(true)}
+                  style={[styles.settingsBtn, { backgroundColor: palette.surface }]}
+                  accessibilityLabel="Open account"
+                >
+                  <User size={18} color={authUser ? palette.green : palette.label} strokeWidth={2} />
+                </ScalePressable>
+              </TourTarget>
 
-              <ScalePressable
-                onPress={() => setSettingsOpen(true)}
-                style={[styles.settingsBtn, { backgroundColor: palette.surface }]}
-                accessibilityLabel="Open settings"
-              >
-                <Settings size={18} color={palette.label} strokeWidth={2} />
-              </ScalePressable>
+              <TourTarget id="header-settings">
+                <ScalePressable
+                  onPress={() => setSettingsOpen(true)}
+                  style={[styles.settingsBtn, { backgroundColor: palette.surface }]}
+                  accessibilityLabel="Open settings"
+                >
+                  <Settings size={18} color={palette.label} strokeWidth={2} />
+                </ScalePressable>
+              </TourTarget>
             </View>
           </View>
 
@@ -522,6 +570,8 @@ export default function App() {
 
           <TutorialSheet
             visible={tutorialOpen}
+            activeTab={tab}
+            onSelectTab={setTab}
             onClose={() => {
               setTutorialOpen(false);
               setTutorialSeen(true);
@@ -568,6 +618,7 @@ export default function App() {
             loading={refreshing}
             language={language}
             regionName={region.shortName}
+            countryCode={region.countryCode}
           />
 
           <OfflineCardSheet
@@ -580,7 +631,8 @@ export default function App() {
             language={language}
           />
         </SafeAreaView>
-      </SafeAreaProvider>
+        </SafeAreaProvider>
+      </TourTargetProvider>
     </ThemeProvider>
   );
 }

@@ -7,6 +7,7 @@ import { COPY } from '../lib/i18n';
 import { checkSupplyPhoto } from '../lib/api';
 import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
+import { TourTarget } from '../lib/tourContext';
 
 interface PrepareScreenProps {
   supplies: SupplyItem[];
@@ -113,20 +114,22 @@ export const PrepareScreen: React.FC<PrepareScreenProps> = ({
           <Text style={[TYPE.subheadline, { color: c.labelSecondary, lineHeight: 21 }]}>
             {t.photoSub} {householdCount}.
           </Text>
-          <ScalePressable
-            onPress={pickAndCheckPhoto}
-            disabled={checking}
-            style={[styles.secondaryBtn, { backgroundColor: c.fill, minHeight: 48 }]}
-          >
-            {checking ? (
-              <ActivityIndicator color={c.label} size="small" />
-            ) : (
-              <Camera size={18} color={c.label} strokeWidth={2} />
-            )}
-            <Text style={[styles.btnText, { color: c.label }]}>
-              {checking ? t.checkingPhoto : t.choosePhoto}
-            </Text>
-          </ScalePressable>
+          <TourTarget id="prepare-photo-btn">
+            <ScalePressable
+              onPress={pickAndCheckPhoto}
+              disabled={checking}
+              style={[styles.secondaryBtn, { backgroundColor: c.fill, minHeight: 48 }]}
+            >
+              {checking ? (
+                <ActivityIndicator color={c.label} size="small" />
+              ) : (
+                <Camera size={18} color={c.label} strokeWidth={2} />
+              )}
+              <Text style={[styles.btnText, { color: c.label }]}>
+                {checking ? t.checkingPhoto : t.choosePhoto}
+              </Text>
+            </ScalePressable>
+          </TourTarget>
 
           {photoUri && <Image source={{ uri: photoUri }} style={styles.preview} />}
 

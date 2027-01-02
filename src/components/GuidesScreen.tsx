@@ -6,6 +6,7 @@ import { askAboutAlert } from '../lib/api';
 import { Language } from '../lib/types';
 import { RADIUS, SPACE, TYPE, usePalette } from '../lib/theme';
 import { ScalePressable } from './ScalePressable';
+import { TourTarget } from '../lib/tourContext';
 
 interface GuidesScreenProps {
   language: Language;
@@ -80,26 +81,28 @@ export const GuidesScreen: React.FC<GuidesScreenProps> = ({ language }) => {
       </View>
 
       {/* Compound Presets */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-        {[
-          { label: 'Quake + Tsunami', ids: ['earthquake', 'tsunami'] },
-          { label: 'Fire + Blackout', ids: ['wildfire', 'blackout'] },
-          { label: 'Conflict + Outbreak', ids: ['conflict', 'outbreak'] },
-          { label: 'Conflict + Zombie drill', ids: ['conflict', 'zombie-drill'] },
-        ].map((p) => (
-          <ScalePressable
-            key={p.label}
-            onPress={() => {
-              setSelectedIds(p.ids);
-              setAnswer(null);
-            }}
-            style={[styles.presetChip, { backgroundColor: c.surface, borderColor: c.separator }]}
-          >
-            <Layers size={12} color={c.labelSecondary} strokeWidth={2} />
-            <Text style={[styles.presetText, { color: c.label }]}>{p.label}</Text>
-          </ScalePressable>
-        ))}
-      </ScrollView>
+      <TourTarget id="guides-union">
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+          {[
+            { label: 'Quake + Tsunami', ids: ['earthquake', 'tsunami'] },
+            { label: 'Fire + Blackout', ids: ['wildfire', 'blackout'] },
+            { label: 'Conflict + Outbreak', ids: ['conflict', 'outbreak'] },
+            { label: 'Conflict + Zombie drill', ids: ['conflict', 'zombie-drill'] },
+          ].map((p) => (
+            <ScalePressable
+              key={p.label}
+              onPress={() => {
+                setSelectedIds(p.ids);
+                setAnswer(null);
+              }}
+              style={[styles.presetChip, { backgroundColor: c.surface, borderColor: c.separator }]}
+            >
+              <Layers size={12} color={c.labelSecondary} strokeWidth={2} />
+              <Text style={[styles.presetText, { color: c.label }]}>{p.label}</Text>
+            </ScalePressable>
+          ))}
+        </ScrollView>
+      </TourTarget>
 
       {/* Toggle List */}
       <View style={[styles.group, { backgroundColor: c.surface }]}>
