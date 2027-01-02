@@ -4,6 +4,7 @@
  */
 export const MODELS = {
   text: 'gemini-3.5-flash-lite',
+  decision: 'gemini-decision-2',
   ttsPrimary: 'gemini-3.8-flash-lite-tts',
   ttsFallback: 'gemini-3.8-flash-tts',
   ttsVoice: 'Kore',
@@ -35,6 +36,7 @@ export const SAFETY_POLICY = [
   'Missing information must remain missing rather than being fabricated.',
   'Simulated scenarios must be visibly labelled as DEMO DATA: NOT AN OFFICIAL EMERGENCY WARNING.',
   'Emergency guidance must distinguish official instructions from general preparedness suggestions.',
+  'Gemini must never provide clinical, medical, or mental-health advice; mention only practical preparedness logistics (such as packing prescribed medicines or mobility aids).',
   'ClearAlert never replaces official emergency services or civil protection agencies.',
 ];
 

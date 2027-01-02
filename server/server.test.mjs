@@ -27,10 +27,12 @@ test('health endpoint returns verified model IDs, safety rules, and X-Request-Id
     const body = await res.json();
     assert.equal(body.ok, true);
     assert.equal(body.textModel, MODELS.text);
+    assert.equal(body.decisionModel, 'gemini-decision-2');
     assert.equal(body.ttsModel, MODELS.ttsPrimary);
     assert.equal(body.ttsFallbackModel, MODELS.ttsFallback);
     assert.equal(body.ttsVoice, MODELS.ttsVoice);
     assert.equal(body.safetyRuleCount, SAFETY_POLICY.length);
+    assert.ok(SAFETY_POLICY.some((r) => /medical/i.test(r)));
   } finally {
     await ctx.close();
   }
@@ -166,6 +168,18 @@ test('filterSheltersByProximity rejects far-away or invalid coordinates', () => 
 
 test('translate-alert enforces input validation, prompt-injection delimiters, and structured JSON validation', async () => {
   const fakeAi = {
+    decisions: {
+      create: async (req) => {
+        assert.equal(req.model, MODELS.decision);
+        return {
+          answers: {
+            grounded_in_official_text: { type: 'noul', noul: 0.96, confidence: 0.96 },
+            no_medical_advice: { type: 'noul', noul: 0.99, confidence: 0.99 },
+            no_invented_numbers: { type: 'noul', noul: 0.98, confidence: 0.98 },
+          },
+        };
+      },
+    },
     interactions: {
       create: async ({ input }) => {
         assert.ok(String(input).includes('<untrusted_official_alert>'));
@@ -187,7 +201,7 @@ test('translate-alert enforces input validation, prompt-injection delimiters, an
       },
     },
   };
-  const ctx = await startTestServer({ aiClient: fakeAi, geminiKey: 'test-key-placeholder-1234' });
+  const ctx = await startTestServer({ aiClient: fakeAi, aiBetaClient: fakeAi, geminiKey: 'test-key-placeholder-1234' });
   try {
     const missing = await fetch(`${ctx.baseUrl}/api/translate-alert`, {
       method: 'POST',
@@ -213,6 +227,9 @@ test('translate-alert enforces input validation, prompt-injection delimiters, an
     assert.equal(body.model, MODELS.text);
     assert.equal(body.result.whatNotToDo.length, 1);
     assert.equal(body.result.missingInfo.length, 1);
+    assert.equal(body.safetyVerification?.model, 'gemini-decision-2');
+    assert.equal(body.safetyVerification?.passed, true);
+    assert.equal(body.safetyVerification?.scores?.grounded, 0.96);
   } finally {
     await ctx.close();
   }

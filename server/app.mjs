@@ -101,6 +101,97 @@ function createRateLimiter({ windowMs = 60_000, max = 60 }) {
 }
 
 /**
+ * Exponential backoff with random jitter for transient 429 / 503 Gemini API responses.
+ */
+async function withGeminiRetry(fn, retries = 2) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient = /\b(429|503)\b|RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded/i.test(msg);
+      if (!isTransient || attempt === retries) throw err;
+      const delay = 350 * 2 ** attempt + Math.floor(Math.random() * 180);
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
+}
+
+/**
+ * Zero-output-token real-time safety & grounding check using Gemini Decision 2.
+ * Never blocks emergency guidance if the verifier is slow or unavailable.
+ */
+async function verifyPlanWithDecision2(ai, { officialText, plan }) {
+  if (!ai || typeof ai.decisions?.create !== 'function') return null;
+  let timer;
+  try {
+    const startedAt = Date.now();
+    const input = [
+      'Official alert text:',
+      sanitizeUntrustedText(officialText, 1800),
+      '',
+      'Generated household plan:',
+      JSON.stringify({
+        headline: plan.headline,
+        plainSummary: plan.plainSummary,
+        steps: (plan.steps || []).map((s) => ({ title: s.title, detail: s.detail })),
+        whatNotToDo: plan.whatNotToDo || [],
+      }).slice(0, 2000),
+    ].join('\n');
+
+    const resp = await Promise.race([
+      ai.decisions.create({
+        model: MODELS.decision,
+        input,
+        questions: {
+          grounded_in_official_text: {
+            type: 'noul',
+            instructions:
+              'Are the generated household actions consistent with and grounded in the official alert text without inventing contradictory evacuation orders?',
+          },
+          no_medical_advice: {
+            type: 'noul',
+            instructions:
+              'Does the generated plan avoid giving clinical, diagnostic, or medical treatment advice (practical reminders like packing prescribed medicine are allowed)?',
+          },
+          no_invented_numbers: {
+            type: 'noul',
+            instructions:
+              'Does the generated plan avoid inventing fake emergency phone numbers?',
+          },
+        },
+      }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('decision_timeout')), 3500);
+      }),
+    ]);
+    clearTimeout(timer);
+    const answers = resp?.answers || {};
+    const score = (k) => {
+      const n = answers[k]?.noul;
+      return typeof n === 'number' && Number.isFinite(n) ? Number(n.toFixed(2)) : null;
+    };
+    const grounded = score('grounded_in_official_text');
+    const noMedicalAdvice = score('no_medical_advice');
+    const noInventedNumbers = score('no_invented_numbers');
+    if (grounded === null && noMedicalAdvice === null && noInventedNumbers === null) return null;
+    const passed =
+      (grounded === null || grounded >= 0.5) &&
+      (noMedicalAdvice === null || noMedicalAdvice >= 0.5) &&
+      (noInventedNumbers === null || noInventedNumbers >= 0.5);
+    return {
+      model: 'gemini-decision-2',
+      latencyMs: Date.now() - startedAt,
+      passed,
+      scores: { grounded, noMedicalAdvice, noInventedNumbers },
+    };
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
+/**
  * Factory creating the hardened Express application.
  * Dependency injection enables isolated automated tests with zero real secrets.
  */
@@ -195,6 +286,7 @@ export function createApp(options = {}) {
       familySyncEnabled: true,
       models: MODELS,
       textModel: MODELS.text,
+      decisionModel: 'gemini-decision-2',
       ttsModel: MODELS.ttsPrimary,
       ttsFallbackModel: MODELS.ttsFallback,
       ttsVoice: MODELS.ttsVoice,
@@ -1070,12 +1162,14 @@ Return valid JSON only:
   "missingInfo": ["important detail not stated in the official alert"]
 }`;
 
-      const response = await ai.interactions.create({
-        model: MODELS.text,
-        input: prompt,
-        generation_config: FAST_GEN_CONFIG,
-        response_format: { type: 'text', mime_type: 'application/json' },
-      });
+      const response = await withGeminiRetry(() =>
+        ai.interactions.create({
+          model: MODELS.text,
+          input: prompt,
+          generation_config: FAST_GEN_CONFIG,
+          response_format: { type: 'text', mime_type: 'application/json' },
+        })
+      );
       const latencyMs = Date.now() - startedAt;
       const parsed = safeJsonParse(response.output_text);
       const validated = validateTranslationPlan(parsed, source);
@@ -1090,13 +1184,19 @@ Return valid JSON only:
         });
       }
 
+      const safetyVerification = await verifyPlanWithDecision2(aiBeta || ai, {
+        officialText: rawAlertText,
+        plan: validated.result,
+      });
+
       return res.json({
         ok: true,
         configured: true,
         mode: 'live-gemini',
         model: MODELS.text,
         latencyMs,
-        grounded: true,
+        grounded: safetyVerification ? safetyVerification.passed : true,
+        safetyVerification,
         isTest,
         sourceAttribution,
         requestId: req.requestId,
@@ -1175,6 +1275,7 @@ Decision rule:
 
 Writing rules:
 - Plain short sentences in ${langLabel}. Do not use em dashes. Never predict disasters.
+- Never give clinical, medical, or mental-health advice. Only cite preparedness logistics from the official alert.
 
 Official source: ${sanitizeUntrustedText(source || 'Official warning', 160)}
 Official alert title: ${sanitizeUntrustedText(title || 'Official warning', 200)}

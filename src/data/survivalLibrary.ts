@@ -1,8 +1,7 @@
 export interface SurvivalGuide {
   id: string;
   title: string;
-  category: 'natural' | 'civil' | 'health' | 'drill';
-  isDrill?: boolean;
+  category: 'natural' | 'civil' | 'health';
   summary: string;
   sourceTitle: string;
   sourceUrl: string;
@@ -136,21 +135,5 @@ export const SURVIVAL_GUIDES: SurvivalGuide[] = [
     ],
     kitPriorities: ['FFP2/N95 masks', 'Oral rehydration salts', 'Soap & disinfectant', '2-week medication buffer'],
     avoid: ['Unverified home cures', 'Overloading ERs for mild symptoms'],
-  },
-  {
-    id: 'zombie-drill',
-    title: 'Zombie Drill (Readiness)',
-    category: 'drill',
-    isDrill: true,
-    summary: 'Practice drill modeled on the US CDC Preparedness 101 campaign to build the exact same 72-hour kit and rally plan.',
-    sourceTitle: 'US CDC Preparedness 101',
-    sourceUrl: 'https://stacks.cdc.gov/view/cdc/13290',
-    first5Minutes: [
-      'Grab your real 72-hour kit (9 L water/person, dry food, meds, radio).',
-      'Confirm your two family meeting places.',
-      'Check everyone in via the Family tab before moving.',
-    ],
-    kitPriorities: ['Water & ready food', 'First aid kit', 'Crank radio & flashlight', 'Offline map & IDs'],
-    avoid: ['Treating fiction as a real warning', 'Splitting up without a meeting time'],
   },
 ];

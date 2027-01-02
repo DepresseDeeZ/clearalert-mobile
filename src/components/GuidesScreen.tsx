@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Check, ExternalLink, Layers, Send, ShieldAlert } from 'lucide-react-native';
+import { Check, ExternalLink, Layers, Send } from 'lucide-react-native';
 import { SURVIVAL_GUIDES } from '../data/survivalLibrary';
 import { askAboutAlert } from '../lib/api';
 import { Language } from '../lib/types';
@@ -27,8 +27,7 @@ export const GuidesScreen: React.FC<GuidesScreenProps> = ({ language }) => {
   const merged = useMemo(() => {
     const uniq = (arr: string[]) => Array.from(new Set(arr));
     return {
-      title: activeGuides.map((g) => g.title.replace(' (Readiness)', '')).join(' + '),
-      hasDrill: activeGuides.some((g) => g.isDrill),
+      title: activeGuides.map((g) => g.title).join(' + '),
       isUnion: activeGuides.length > 1,
       first5: uniq(activeGuides.flatMap((g) => g.first5Minutes)),
       kit: uniq(activeGuides.flatMap((g) => g.kitPriorities)),
@@ -86,8 +85,8 @@ export const GuidesScreen: React.FC<GuidesScreenProps> = ({ language }) => {
           {[
             { label: 'Quake + Tsunami', ids: ['earthquake', 'tsunami'] },
             { label: 'Fire + Blackout', ids: ['wildfire', 'blackout'] },
+            { label: 'Flood + Blackout', ids: ['flood', 'blackout'] },
             { label: 'Conflict + Outbreak', ids: ['conflict', 'outbreak'] },
-            { label: 'Conflict + Zombie drill', ids: ['conflict', 'zombie-drill'] },
           ].map((p) => (
             <ScalePressable
               key={p.label}
@@ -152,12 +151,6 @@ export const GuidesScreen: React.FC<GuidesScreenProps> = ({ language }) => {
               <Text style={[styles.badgeText, { color: c.red }]}>
                 Union ({activeGuides.length} events)
               </Text>
-            </View>
-          )}
-          {merged.hasDrill && (
-            <View style={[styles.badge, { backgroundColor: c.orangeBg }]}>
-              <ShieldAlert size={11} color={c.orange} strokeWidth={2.3} />
-              <Text style={[styles.badgeText, { color: c.orange }]}>Includes drill</Text>
             </View>
           )}
         </View>
