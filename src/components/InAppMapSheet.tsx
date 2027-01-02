@@ -61,7 +61,10 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
   useEffect(() => {
     setUserPos((prev) => (prev.live ? prev : { lat: centerLat, lon: centerLon, live: false }));
   }, [centerLat, centerLon]);
-  const [selected, setSelected] = useState<Shelter | null>(shelters[0] || null);
+  const [liveShelters, setLiveShelters] = useState<Shelter[] | null>(null);
+  const activeShelterList = liveShelters ?? shelters;
+  const lastFetchedGpsRef = useRef<string>('');
+  const [selected, setSelected] = useState<Shelter | null>(activeShelterList[0] || null);
   const [navigating, setNavigating] = useState(false);
   const [showList, setShowList] = useState(false);
   const [routeInfo, setRouteInfo] = useState<{
@@ -74,14 +77,19 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
   } | null>(null);
   const watchSubRef = useRef<Location.LocationSubscription | null>(null);
 
-  const activeShelter = selected || shelters[0] || null;
+  const activeShelter = selected || activeShelterList[0] || null;
 
-  // Keep selected shelter synced whenever the user switches regions/cities
+  // Keep selected shelter synced whenever the user switches regions/cities or GPS reloads shelters
   useEffect(() => {
-    setSelected(shelters[0] || null);
+    setSelected(activeShelterList[0] || null);
     setRouteInfo(null);
     setNavigating(false);
-  }, [shelters]);
+  }, [activeShelterList]);
+
+  useEffect(() => {
+    setLiveShelters(null);
+    lastFetchedGpsRef.current = '';
+  }, [centerLat, centerLon]);
 
   const openInGoogleMaps = (target: Shelter | null) => {
     if (!target) return;
@@ -89,7 +97,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
     Linking.openURL(url).catch(() => {});
   };
 
-  // Request live GPS location when map opens; fall back cleanly to Paderborn if denied
+  // Always request live high-accuracy GPS position when map opens and track movement
   useEffect(() => {
     let mounted = true;
     if (!visible) {
@@ -98,40 +106,64 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
       return;
     }
 
+    const fetchSheltersNearGps = async (lat: number, lon: number) => {
+      const key = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+      if (lastFetchedGpsRef.current === key) return;
+      lastFetchedGpsRef.current = key;
+      try {
+        const resp = await fetch(`${getApiBase()}/api/shelters?lat=${lat}&lon=${lon}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (mounted && Array.isArray(data?.shelters) && data.shelters.length > 0) {
+          setLiveShelters(data.shelters);
+        }
+      } catch {
+        // Keep current shelters list if offline
+      }
+    };
+
+    const distKm = (aLat: number, aLon: number, bLat: number, bLon: number) => {
+      const dLat = ((bLat - aLat) * Math.PI) / 180;
+      const dLon = ((bLon - aLon) * Math.PI) / 180;
+      const x =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(dLon / 2) ** 2;
+      return 6371 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+    };
+
     (async () => {
       try {
         const perm = await Location.requestForegroundPermissionsAsync();
         if (perm.status !== 'granted' || !mounted) return;
         const current = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
+          accuracy: Location.Accuracy.High,
         });
         if (mounted) {
-          setUserPos({
-            lat: current.coords.latitude,
-            lon: current.coords.longitude,
-            live: true,
-          });
+          const lat = current.coords.latitude;
+          const lon = current.coords.longitude;
+          setUserPos({ lat, lon, live: true });
+          if (distKm(lat, lon, centerLat, centerLon) > 0.5) {
+            fetchSheltersNearGps(lat, lon);
+          }
         }
-        if (navigating) {
-          watchSubRef.current = await Location.watchPositionAsync(
-            {
-              accuracy: Location.Accuracy.Balanced,
-              distanceInterval: 35,
-              timeInterval: 10000,
-            },
-            (loc) => {
-              if (mounted) {
-                setUserPos({
-                  lat: loc.coords.latitude,
-                  lon: loc.coords.longitude,
-                  live: true,
-                });
-              }
+        watchSubRef.current = await Location.watchPositionAsync(
+          {
+            accuracy: Location.Accuracy.High,
+            distanceInterval: 15,
+            timeInterval: 5000,
+          },
+          (loc) => {
+            if (mounted) {
+              setUserPos({
+                lat: loc.coords.latitude,
+                lon: loc.coords.longitude,
+                live: true,
+              });
             }
-          );
-        }
+          }
+        );
       } catch {
-        // Keep Paderborn fallback anchor cleanly
+        // Keep fallback anchor cleanly if GPS unavailable
       }
     })();
 
@@ -140,7 +172,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
       watchSubRef.current?.remove();
       watchSubRef.current = null;
     };
-  }, [visible, navigating]);
+  }, [visible, centerLat, centerLon]);
 
   const computeRoute = async (s: Shelter, origin = userPos) => {
     setRouteInfo({ distanceKm: s.distanceKm, durationMin: s.etaMinWalk, source: 'Finding street route...' });
@@ -233,7 +265,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
     if (visible && activeShelter) {
       computeRoute(activeShelter, userPos);
     }
-  }, [visible, activeShelter?.id, userPos.live]);
+  }, [visible, activeShelter?.id, userPos.live, Math.round(userPos.lat * 2000), Math.round(userPos.lon * 2000)]);
 
   const routeCoords = useMemo(() => {
     if (routeInfo?.geoCoords && routeInfo.geoCoords.length >= 2) {
@@ -254,7 +286,7 @@ export const InAppMapSheet: React.FC<InAppMapSheetProps> = ({
 
   const mapHtml = useMemo(() => {
     const pinsJson = JSON.stringify(
-      shelters.map((s) => ({
+      activeShelterList.map((s) => ({
         id: s.id,
         name: s.name,
         lat: s.lat,
@@ -305,7 +337,7 @@ pins.forEach(p => {
   }).addTo(map).bindPopup(p.name);
 });
 </script></body></html>`;
-  }, [shelters, activeShelter?.id, routeCoords, isDark, userPos.lat, userPos.lon, userPos.live, navigating]);
+  }, [activeShelterList, activeShelter?.id, routeCoords, isDark, userPos.lat, userPos.lon, userPos.live, navigating]);
 
   const firstStep = routeInfo?.steps?.[0];
   const secondStep = routeInfo?.steps?.[1];
