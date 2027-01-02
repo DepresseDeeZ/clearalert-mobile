@@ -32,6 +32,18 @@ function withWindowsAndroidFix(config) {
   });
 
   config = withAppBuildGradle(config, (mod) => {
+    if (!mod.modResults.contents.includes('debuggableVariants = []')) {
+      mod.modResults.contents = mod.modResults.contents.replace(
+        /\/\/\s*debuggableVariants\s*=\s*\[[^\]]*\]/,
+        'debuggableVariants = []'
+      );
+      if (!mod.modResults.contents.includes('debuggableVariants = []')) {
+        mod.modResults.contents = mod.modResults.contents.replace(
+          /autolinkLibrariesWithApp\(\)/,
+          'debuggableVariants = []\n    autolinkLibrariesWithApp()'
+        );
+      }
+    }
     if (process.platform === 'win32' && !mod.modResults.contents.includes('buildStagingDirectory file("C:/cx/app")')) {
       mod.modResults.contents = mod.modResults.contents
         .replace(
